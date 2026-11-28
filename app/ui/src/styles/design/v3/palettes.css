@@ -1,0 +1,415 @@
+/* ==========================================================================
+   The palettes (package K, 28 Nov 2026). WRITTEN FROM src/shell/v3/palettes.ts by src/shell/v3/palette-css.ts: do not edit by
+   hand; src/__tests__/v3/palettes.test.ts fails when this file and the module differ, and recomputes every contrast pair.
+
+   One attribute, data-palette, on <html> (ShellV3 writes it) or on a specimen wrapper that also carries data-look='v3'. 'amber'
+   has no block: it is the base of glass.css. A block redeclares colours only; the alphas, radii, type, motion and the shadow
+   recipes stay glass.css's, so glass off, reduced motion and the calm switch work unchanged.
+
+   SPECIFICITY decides, not file order, because glass.css is imported again by the kit and the art stylesheets and may come
+   later: the root form (0,6,0 dark, 0,8,0 light) beats the light-ground block (0,4,0) and the per-project accent blocks (0,5,0);
+   the wrapper form (0,5,0 / 0,6,0) beats their wrapper forms (0,4,0). Under data-contrast='high' the palettes step aside (the neutral,
+   opaque high-contrast look of glass.css applies), and forced colours keep the system colours (every block sits in
+   @media not (forced-colors: active)).
+   ========================================================================== */
+
+/* Moss, dark ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='moss']:not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='moss']:not([data-contrast='high']) {
+    --ground-rgb: 15, 19, 13;
+    --spine-rgb: 15, 19, 13;
+    --tray-rgb: 23, 28, 20;
+    --trayn-rgb: 23, 28, 20;
+    --trayl-rgb: 23, 28, 20;
+    --well-rgb: 10, 13, 8;
+    --pop: #1b2118;
+    --raised: #20261c;
+    --raised-hi: #272e22;
+    --lit-a: #313a2b;
+    --lit-b: #313a2b;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(238, 241, 228, 0.05);
+    --lo: rgba(3, 5, 2, 0.62);
+    --lot: rgba(3, 5, 2, 0.62);
+    --ink: #eef1e4;
+    --ink2: #b3baa5;
+    --ink3: #8f9882;
+    --sim: #b3baa5;
+    --locked: #8f9882;
+    --track: rgba(238, 241, 228, 0.1);
+    --focus: #eef1e4;
+    --gap: #0f130d;
+    --live: #c8f23a;
+    --live-ping: rgba(200, 242, 58, 0.4);
+    --fault: #ff6b5e;
+    --accent: #c8f23a;
+    --accent-a: #c8f23a;
+    --accent-b: #b6df2c;
+    --on-accent: #121804;
+    --cap-fill: #7f9e1a;
+    --cap-ink: #0e1303;
+    --data: #8fc2ff;
+  }
+}
+
+/* Moss, light ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='moss'][data-theme='clay-light']:not([data-ground='dark']):not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='moss'][data-ground='light']:not([data-contrast='high']) {
+    --ground-rgb: 227, 231, 217;
+    --spine-rgb: 227, 231, 217;
+    --tray-rgb: 240, 243, 233;
+    --trayn-rgb: 240, 243, 233;
+    --trayl-rgb: 240, 243, 233;
+    --well-rgb: 216, 221, 204;
+    --pop: #f3f5ee;
+    --raised: #f6f8f1;
+    --raised-hi: #fbfcf8;
+    --lit-a: #ffffff;
+    --lit-b: #ffffff;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --hi: rgba(255, 255, 255, 0.9);
+    --lo: rgba(58, 70, 40, 0.26);
+    --lot: rgba(58, 70, 40, 0.32);
+    --ink: #12160e;
+    --ink2: #3e4636;
+    --ink3: #525b48;
+    --sim: #3e4636;
+    --locked: #525b48;
+    --track: rgba(18, 22, 14, 0.1);
+    --focus: #12160e;
+    --gap: #e3e7d9;
+    --live: #4a6a00;
+    --live-ping: rgba(74, 106, 0, 0.35);
+    --fault: #b3261e;
+    --accent: #4a6a00;
+    --accent-a: #4a6a00;
+    --accent-b: #3f5c00;
+    --on-accent: #f6fae8;
+    --cap-fill: #2c4000;
+    --cap-ink: #eef7d6;
+    --data: #2f5fb8;
+  }
+}
+
+/* Steel, dark ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='steel']:not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='steel']:not([data-contrast='high']) {
+    --ground-rgb: 11, 13, 16;
+    --spine-rgb: 11, 13, 16;
+    --tray-rgb: 20, 23, 28;
+    --trayn-rgb: 20, 23, 28;
+    --trayl-rgb: 20, 23, 28;
+    --well-rgb: 7, 9, 11;
+    --pop: #1a1e24;
+    --raised: #1d2128;
+    --raised-hi: #242931;
+    --lit-a: #2d333c;
+    --lit-b: #2d333c;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(210, 225, 255, 0.05);
+    --lo: rgba(0, 0, 0, 0.62);
+    --lot: rgba(0, 0, 0, 0.62);
+    --ink: #e8ecf1;
+    --ink2: #a9b2bd;
+    --ink3: #8a94a1;
+    --sim: #a9b2bd;
+    --locked: #8a94a1;
+    --track: rgba(232, 236, 241, 0.1);
+    --focus: #e8ecf1;
+    --gap: #0b0d10;
+    --live: #ffd23f;
+    --live-ping: rgba(255, 210, 63, 0.4);
+    --fault: #ff5f57;
+    --accent: #ffd23f;
+    --accent-a: #ffd23f;
+    --accent-b: #f0c22c;
+    --on-accent: #161204;
+    --cap-fill: #6e5608;
+    --cap-ink: #fff8dc;
+    --data: #7fc7ff;
+  }
+}
+
+/* Steel, light ground: the dark set, the palette has one ground for every project */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='steel'][data-theme='clay-light']:not([data-ground='dark']):not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='steel'][data-ground='light']:not([data-contrast='high']) {
+    color-scheme: dark;
+    --ground-rgb: 11, 13, 16;
+    --spine-rgb: 11, 13, 16;
+    --tray-rgb: 20, 23, 28;
+    --trayn-rgb: 20, 23, 28;
+    --trayl-rgb: 20, 23, 28;
+    --well-rgb: 7, 9, 11;
+    --pop: #1a1e24;
+    --raised: #1d2128;
+    --raised-hi: #242931;
+    --lit-a: #2d333c;
+    --lit-b: #2d333c;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(210, 225, 255, 0.05);
+    --lo: rgba(0, 0, 0, 0.62);
+    --lot: rgba(0, 0, 0, 0.62);
+    --ink: #e8ecf1;
+    --ink2: #a9b2bd;
+    --ink3: #8a94a1;
+    --sim: #a9b2bd;
+    --locked: #8a94a1;
+    --track: rgba(232, 236, 241, 0.1);
+    --focus: #e8ecf1;
+    --gap: #0b0d10;
+    --live: #ffd23f;
+    --live-ping: rgba(255, 210, 63, 0.4);
+    --fault: #ff5f57;
+    --accent: #ffd23f;
+    --accent-a: #ffd23f;
+    --accent-b: #f0c22c;
+    --on-accent: #161204;
+    --cap-fill: #6e5608;
+    --cap-ink: #fff8dc;
+    --data: #7fc7ff;
+  }
+}
+
+/* Signal, dark ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='signal']:not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='signal']:not([data-contrast='high']) {
+    --ground-rgb: 5, 5, 5;
+    --spine-rgb: 5, 5, 5;
+    --tray-rgb: 16, 16, 16;
+    --trayn-rgb: 16, 16, 16;
+    --trayl-rgb: 16, 16, 16;
+    --well-rgb: 0, 0, 0;
+    --pop: #151515;
+    --raised: #191919;
+    --raised-hi: #202020;
+    --lit-a: #2a2a2a;
+    --lit-b: #2a2a2a;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(255, 255, 255, 0.05);
+    --lo: rgba(0, 0, 0, 0.7);
+    --lot: rgba(0, 0, 0, 0.7);
+    --ink: #f3f3f1;
+    --ink2: #b0b0ad;
+    --ink3: #8c8c89;
+    --sim: #b0b0ad;
+    --locked: #8c8c89;
+    --track: rgba(243, 243, 241, 0.1);
+    --focus: #f3f3f1;
+    --gap: #050505;
+    --live: #6271ff;
+    --live-ping: rgba(98, 113, 255, 0.4);
+    --fault: #ff5f57;
+    --accent: #6271ff;
+    --accent-a: #6271ff;
+    --accent-b: #6a78ff;
+    --on-accent: #03041a;
+    --cap-fill: #2a35b0;
+    --cap-ink: #eef0ff;
+    --data: #c8ff3a;
+  }
+}
+
+/* Signal, light ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='signal'][data-theme='clay-light']:not([data-ground='dark']):not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='signal'][data-ground='light']:not([data-contrast='high']) {
+    --ground-rgb: 239, 239, 237;
+    --spine-rgb: 239, 239, 237;
+    --tray-rgb: 250, 250, 249;
+    --trayn-rgb: 250, 250, 249;
+    --trayl-rgb: 250, 250, 249;
+    --well-rgb: 228, 228, 225;
+    --pop: #fcfcfb;
+    --raised: #ffffff;
+    --raised-hi: #ffffff;
+    --lit-a: #ffffff;
+    --lit-b: #ffffff;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --hi: rgba(255, 255, 255, 0.95);
+    --lo: rgba(20, 20, 30, 0.22);
+    --lot: rgba(20, 20, 30, 0.28);
+    --ink: #0b0b0b;
+    --ink2: #444442;
+    --ink3: #5a5a57;
+    --sim: #444442;
+    --locked: #5a5a57;
+    --track: rgba(11, 11, 11, 0.1);
+    --focus: #0b0b0b;
+    --gap: #efefed;
+    --live: #2b39e0;
+    --live-ping: rgba(43, 57, 224, 0.35);
+    --fault: #b3261e;
+    --accent: #2b39e0;
+    --accent-a: #2b39e0;
+    --accent-b: #2330c4;
+    --on-accent: #ffffff;
+    --cap-fill: #18228f;
+    --cap-ink: #eef0ff;
+    --data: #4f7a00;
+  }
+}
+
+/* Navy, dark ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='navy']:not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='navy']:not([data-contrast='high']) {
+    --ground-rgb: 10, 17, 32;
+    --spine-rgb: 10, 17, 32;
+    --tray-rgb: 17, 26, 44;
+    --trayn-rgb: 17, 26, 44;
+    --trayl-rgb: 17, 26, 44;
+    --well-rgb: 6, 11, 22;
+    --pop: #152036;
+    --raised: #19233a;
+    --raised-hi: #1f2a43;
+    --lit-a: #28354f;
+    --lit-b: #28354f;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(220, 230, 255, 0.05);
+    --lo: rgba(1, 4, 12, 0.65);
+    --lot: rgba(1, 4, 12, 0.65);
+    --ink: #f2ede3;
+    --ink2: #bcb8ae;
+    --ink3: #9a978f;
+    --sim: #bcb8ae;
+    --locked: #9a978f;
+    --track: rgba(242, 237, 227, 0.1);
+    --focus: #f2ede3;
+    --gap: #0a1120;
+    --live: #d9ad52;
+    --live-ping: rgba(217, 173, 82, 0.4);
+    --fault: #ff6a5f;
+    --accent: #d9ad52;
+    --accent-a: #d9ad52;
+    --accent-b: #c99d43;
+    --on-accent: #0c1322;
+    --cap-fill: #8a6a26;
+    --cap-ink: #fff6e0;
+    --data: #8cc0ff;
+  }
+}
+
+/* Navy, light ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='navy'][data-theme='clay-light']:not([data-ground='dark']):not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='navy'][data-ground='light']:not([data-contrast='high']) {
+    --ground-rgb: 239, 234, 224;
+    --spine-rgb: 239, 234, 224;
+    --tray-rgb: 250, 247, 241;
+    --trayn-rgb: 250, 247, 241;
+    --trayl-rgb: 250, 247, 241;
+    --well-rgb: 228, 222, 210;
+    --pop: #fbf9f4;
+    --raised: #fdfbf7;
+    --raised-hi: #ffffff;
+    --lit-a: #ffffff;
+    --lit-b: #ffffff;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --hi: rgba(255, 255, 255, 0.9);
+    --lo: rgba(60, 52, 36, 0.24);
+    --lot: rgba(60, 52, 36, 0.3);
+    --ink: #0f172a;
+    --ink2: #3a4356;
+    --ink3: #4f586b;
+    --sim: #3a4356;
+    --locked: #4f586b;
+    --track: rgba(15, 23, 42, 0.1);
+    --focus: #0f172a;
+    --gap: #efeae0;
+    --live: #1d3b7c;
+    --live-ping: rgba(29, 59, 124, 0.35);
+    --fault: #b3261e;
+    --accent: #1d3b7c;
+    --accent-a: #1d3b7c;
+    --accent-b: #172f66;
+    --on-accent: #f6f1e6;
+    --cap-fill: #0f2350;
+    --cap-ink: #f6f1e6;
+    --data: #8a6416;
+  }
+}
+
+/* Press, dark ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='press']:not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='press']:not([data-contrast='high']) {
+    --ground-rgb: 22, 20, 18;
+    --spine-rgb: 22, 20, 18;
+    --tray-rgb: 31, 28, 25;
+    --trayn-rgb: 31, 28, 25;
+    --trayl-rgb: 31, 28, 25;
+    --well-rgb: 15, 13, 11;
+    --pop: #24211d;
+    --raised: #282521;
+    --raised-hi: #2f2b27;
+    --lit-a: #38342f;
+    --lit-b: #38342f;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --hi: rgba(237, 231, 218, 0.05);
+    --lo: rgba(0, 0, 0, 0.6);
+    --lot: rgba(0, 0, 0, 0.6);
+    --ink: #ede7da;
+    --ink2: #c0b8aa;
+    --ink3: #958d80;
+    --sim: #c0b8aa;
+    --locked: #958d80;
+    --track: rgba(237, 231, 218, 0.1);
+    --focus: #ede7da;
+    --gap: #161412;
+    --live: #5ecfa0;
+    --live-ping: rgba(94, 207, 160, 0.4);
+    --fault: #ff6359;
+    --accent: #5ecfa0;
+    --accent-a: #5ecfa0;
+    --accent-b: #4fbf91;
+    --on-accent: #04140d;
+    --cap-fill: #2a7a5a;
+    --cap-ink: #effbf5;
+    --data: #9aa8ff;
+  }
+}
+
+/* Press, light ground */
+@media not (forced-colors: active) {
+  :root:root:root[data-look='v3'][data-palette='press'][data-theme='clay-light']:not([data-ground='dark']):not([data-contrast='high']),
+  [data-look='v3'][data-look='v3'][data-look='v3'][data-palette='press'][data-ground='light']:not([data-contrast='high']) {
+    --ground-rgb: 230, 226, 215;
+    --spine-rgb: 230, 226, 215;
+    --tray-rgb: 243, 240, 232;
+    --trayn-rgb: 243, 240, 232;
+    --trayl-rgb: 243, 240, 232;
+    --well-rgb: 219, 214, 201;
+    --pop: #f5f2ea;
+    --raised: #f8f6f0;
+    --raised-hi: #fdfcf8;
+    --lit-a: #ffffff;
+    --lit-b: #ffffff;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --hi: rgba(255, 255, 255, 0.85);
+    --lo: rgba(70, 60, 40, 0.24);
+    --lot: rgba(70, 60, 40, 0.3);
+    --ink: #1a1712;
+    --ink2: #4a443a;
+    --ink3: #5c564b;
+    --sim: #4a443a;
+    --locked: #5c564b;
+    --track: rgba(26, 23, 18, 0.1);
+    --focus: #1a1712;
+    --gap: #e6e2d7;
+    --live: #0b6a4c;
+    --live-ping: rgba(11, 106, 76, 0.35);
+    --fault: #b3261e;
+    --accent: #0b6a4c;
+    --accent-a: #0b6a4c;
+    --accent-b: #095c42;
+    --on-accent: #f3fbf6;
+    --cap-fill: #063d2c;
+    --cap-ink: #e6f7ee;
+    --data: #2f45b5;
+  }
+}

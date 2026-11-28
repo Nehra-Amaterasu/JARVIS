@@ -36,7 +36,7 @@ const ON = new Set(['v3', 'on', '1', 'true'])
 declare global {
   interface Window {
     /** Written by the desktop host (app/jarvis_app/desktop.py) before the page loads; absent in a plain browser. */
-    jarvisHost?: { glass?: boolean; setGlass?: (on: boolean) => void }
+    jarvisHost?: { glass?: boolean; setGlass?: (on: boolean) => void; setPalette?: (name: string) => void }
   }
 }
 

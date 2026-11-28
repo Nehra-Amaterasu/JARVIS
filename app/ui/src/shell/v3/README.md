@@ -20,6 +20,14 @@ Scheme `one` (default) is one amber for the whole System; scheme `project` gives
 `--acc-tray`, `--acc-tray-1` are transparent, `--acc-soft` is the ink at 8 percent (a selected row), `--hue` is the accent (a
 selected mark). Do not add a tint back: `src/__tests__/shell/v3/css.test.ts` and `e2e/design-reset.spec.ts` fail on one.
 
+**Palettes (28 Nov, package K).** `ShellV3` also puts `data-palette="amber|moss|steel|signal|navy|press"` on `<html>` (default
+`moss`; More, Appearance, Palette; fragment `palette=<name>`; kept in `app.palette`). A palette is a complete colour set for both
+grounds (`palettes.ts`, written to `styles/design/v3/palettes.css` by `palette-css.ts`, never by hand). A view needs nothing new:
+it keeps reading `--accent`, `--on-accent`, `--ink*`, the ground and tray names; the one new name is `--data`, a second colour for
+charts only. Paint the ONE primary key with `--accent` and its label with `--on-accent` (or the roles `--accent-fill` /
+`--accent-on`), never a literal; under Steel a light project is drawn graphite. The per-project accent (`data-accent`) belongs to
+the amber palette only.
+
 **Chrome (28 Nov, V1).** The spine folds to its 64 px rail by itself below 1420 px (`AUTO_RAIL_BELOW`) unless pinned
 (`data-spine-pin`); the top plate is 56 px and slims to 44 (`data-plate="slim"`) when anything in the stage is scrolled or the window
 is under 760 px tall; the dock is a 44 px line that opens on hover, focus and "/" without changing height; every tray body scrolls

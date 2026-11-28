@@ -20,6 +20,7 @@ import { openPlanned, setPlannedOpener } from '../../shared/planned/open'
 import type { Registry } from '../../shared/planned/types'
 import { isAppPlace, isSetupPlace, setupPlace, type Place, type ProductId } from '../ids'
 import { glassEnabled, setGlass } from '../look'
+import { paletteChoice, storePalette, type PaletteId } from './palettes'
 import { Palette } from '../Palette'
 import { confirmRecord, readRecord } from '../record'
 import { SkipLink } from '../SkipLink'
@@ -272,6 +273,7 @@ function Frame({ pages, wwRoot, verbs, serverUp, frame }: ShellV3Props) {
   const [deck, setDeck] = useState(false)
   const [pin, setPin] = useState<SpinePin>(spinePin)
   const [accent, setAccentState] = useState<AccentScheme>(accentScheme)
+  const [palette, setPaletteState] = useState<PaletteId>(paletteChoice)
   const win = useWindowSize()
   const autoRail = win.w < AUTO_RAIL_BELOW
   const folded = pin ? pin === 'rail' : autoRail
@@ -308,6 +310,16 @@ function Frame({ pages, wwRoot, verbs, serverUp, frame }: ShellV3Props) {
     html.setAttribute('data-accent', accent)
     return () => html.removeAttribute('data-accent')
   }, [accent])
+  // the palette (package K): one attribute on <html>, so every view, portal and popover repaints at once, with no reload
+  useLayoutEffect(() => {
+    const html = document.documentElement
+    html.setAttribute('data-palette', palette)
+    return () => html.removeAttribute('data-palette')
+  }, [palette])
+  const onPalette = useCallback((next: PaletteId) => {
+    setPaletteState(next)
+    storePalette(next)
+  }, [])
   const onAccent = useCallback((next: AccentScheme) => {
     setAccentState(next)
     try {
@@ -447,7 +459,7 @@ function Frame({ pages, wwRoot, verbs, serverUp, frame }: ShellV3Props) {
       <Slot name="boot" />
       <Spine place={place} rows={rows} now={now} onGoSection={goSection} onPlanned={openPlanned} onSetup={goSetup} folded={folded} pinned={!!pin} onFold={onFold} onChoose={() => setDeck(false)} />
       <div className="s3-main">
-        <TopPlate place={place} rows={rows} more={more} glass={glass} onGlass={onGlass} accent={accent} onAccent={onAccent} slim={slim} onGoSection={goSection} onSetView={setView} onSetup={goSetup}
+        <TopPlate place={place} rows={rows} more={more} glass={glass} onGlass={onGlass} accent={accent} onAccent={onAccent} palette={palette} onPalette={onPalette} ground={ground} slim={slim} onGoSection={goSection} onSetView={setView} onSetup={goSetup}
           onShortcuts={() => useShell.getState().openOverlay('shortcuts')} windowKeys={windowKeys} />
         <div className="s3-stage" ref={stageRef}>
           {isSetupPlace(place) ? (

@@ -7,7 +7,8 @@
     read(store, sheet, qid, reader, replace)       the pictures through the OCR reader, with the engine's mean confidence
     check(store, sheet, qid, model, busy)          a proposal: the rule of R-26 for a numerical question with a key, else
                                                    the rubric's points judged by the model and every quote looked up
-    accept(store, plan, sid, qid, body, at, day)   the mark written through the same check as R-58
+    accept(store, plan, sid, qid, body, at, day)   the mark written through the same check and writer as R-58
+                                                   (tonight.apply_marks, tonight.levels_now, tonight.write_marks)
 
 Where it lives: tonight/answers/<sheet id>/<question id>.json and tonight/answers/<sheet id>/<question id>/<n>.jpg|png
 under the pyq store, beside tonight/why/, never inside sheets/ (the ledger reads every sheets/*.json as a sheet). The
@@ -517,29 +518,6 @@ def _keep_proposal(store, sid: str, qid: str, text: str, prop: dict) -> None:
 
 
 # ------------------------------------------------------------------ A2: accepting it as a mark
-def write_marks(plan, sheet: dict, kept: list[dict], day: str) -> dict:
-    """The marks R-58 keeps, written where R-58 writes them: the topic's list in the plan's paper_marks, tagged origin
-    "sheet" and the sheet id so a second post for a question replaces its own entry, oldest first, 40 kept. A faithful
-    copy of the inline block in routes_ww_pyq_tonight.post_marks (no helper exists there yet); fold both into one at
-    integration. Returns the proficiency of the topics touched. The caller holds tonight._LOCK."""
-    from .. import ww_generator
-    sid = sheet["id"]
-    by_q = {it["question_id"]: it for it in sheet["items"]}
-    with plan._lock:
-        state = plan.load(day)
-        pm = state.setdefault("paper_marks", {}).setdefault(sheet["subject"], {})
-        for m in kept:
-            lst = pm.setdefault(by_q[m["question_id"]]["topic_key"], [])
-            lst[:] = [e for e in lst if not (e.get("sheet") == sid and e.get("q") == m["question_id"])]
-            lst.append({"date": day, "got": m["got"], "max": m["max"], "q": m["question_id"], "origin": "sheet", "sheet": sid})
-            del lst[:-40]
-        plan.save(state)
-        states = ((state.get("exam_prep") or {}).get(sheet["subject"]) or {}).get("topics") or {}
-        keys = sorted({by_q[m["question_id"]]["topic_key"] for m in kept})
-        prof = ww_generator.proficiency(states, pm, keys)
-    return {k: prof.get(k) for k in keys}
-
-
 def accept(store, plan, sid: str, qid: str, body: Any, at: str, day: str) -> dict:
     """R-84: {got?, minutes?, out_of?, keep?}. `got` left out takes the proposed number. The row goes through
     tonight.apply_marks, the check of R-58, and lands where R-58 lands it. Returns {sheet, mark, answer, proficiency,
@@ -567,9 +545,10 @@ def accept(store, plan, sid: str, qid: str, body: Any, at: str, day: str) -> dic
         else:
             raise ValueError("No mark is proposed for this answer: give got.")
         row = {"question_id": qid, "got": got, **{k: body[k] for k in ("minutes", "out_of", "keep") if k in body}}
-        new, kept = tonight.apply_marks(sheet, [row], at)
+        # the same check, the same level stamp and the same writer as R-58: one function each, in tonight.py
+        new, kept = tonight.apply_marks(sheet, [row], at, tonight.levels_now(store, sheet))
         keep = tonight.keeps([row])
-        prof = write_marks(plan, sheet, kept, day)
+        prof = tonight.write_marks(plan, sheet, kept, day)
         tonight.save_sheet(store, new)
         mark = kept[0]
         same = proposed is not None and float(mark["got"]) == float(proposed)

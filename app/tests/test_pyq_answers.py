@@ -445,7 +445,7 @@ def test_an_accepted_mark_lands_exactly_as_r58_lands_it(env):
     by58 = tonight.load_sheet(st, other)["marks"]
     by84 = tonight.load_sheet(st, sid)["marks"]
     strip = lambda rows: [{k: v for k, v in r.items() if k != "at"} for r in rows]
-    assert strip(by84) == strip(by58) and set(by84[0]) == {"question_id", "got", "max", "minutes", "at"}
+    assert strip(by84) == strip(by58) and set(by84[0]) == {"question_id", "got", "max", "minutes", "at", "level"}
     lst = plan.load()["paper_marks"]["signals"][ww_generator.topic_key(*tops[0])]
     e58, e84 = (next(e for e in lst if e["sheet"] == s) for s in (other, sid))
     assert {k: v for k, v in e58.items() if k != "sheet"} == {k: v for k, v in e84.items() if k != "sheet"}
@@ -644,7 +644,7 @@ def test_r84_lands_as_r58_for_a_question_whose_marks_are_not_printed(env):
 
 def _hold_during_write_marks(monkeypatch, action):
     """Run `action` on a thread while accept() is writing the mark, and note whether it finished before accept did."""
-    real = answers.write_marks
+    real = tonight.write_marks
     seen = {}
 
     def slow(*a, **k):
@@ -654,7 +654,7 @@ def _hold_during_write_marks(monkeypatch, action):
         seen["done_inside"] = not t.is_alive()
         seen["thread"] = t
         return real(*a, **k)
-    monkeypatch.setattr(answers, "write_marks", slow)
+    monkeypatch.setattr(tonight, "write_marks", slow)
     return seen
 
 

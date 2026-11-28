@@ -15,6 +15,8 @@ svc.plan the way germoney.Plan.practice_paper reads them (503 until routes_missi
 from the subject, topic taps from exam_prep, logged marks from paper_marks. The bank is Store.bank_for.
 A paper is drawn only from a saved blueprint that balances and matches the exam row's maximum: the 9 Nov
 bug (a 20-mark row printed in the 60-mark shape) is refused here, never repaired by a default shape.
+Each line R-27 adds to attempts.jsonl keeps `level`, the level its question had when he marked it (null for none or a
+generated numerical), which the ledger passes on to the ladder.
 Nothing here predicts a paper or a result, and no route returns a mark it did not get from him.
 """
 from __future__ import annotations
@@ -51,6 +53,19 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def _g(x: Any) -> str:
     return format(float(x), "g")
+
+
+def level_now(st, ids: list[str]) -> dict:
+    """{question id: level 1 to 5 or None} of questions on file, in one pass over the store."""
+    want = set(ids)
+    if not want:
+        return {}
+    out = {}
+    for q in st.list_questions():
+        if q["id"] in want:
+            v = q.get("level")
+            out[q["id"]] = v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5 else None
+    return out
 
 
 def register(app: FastAPI, svc, bus) -> None:
@@ -93,7 +108,8 @@ def register(app: FastAPI, svc, bus) -> None:
         out = []
         for r in rows:
             q = meta.get(r["id"]) or {}
-            out.append({**r, "status_by": q.get("status_by") or "hand", "has_crop": st.crop_path(r["id"]) is not None})
+            # crop_path_of on the row in hand: crop_path(id) read every question file again for each bank row
+            out.append({**r, "status_by": q.get("status_by") or "hand", "has_crop": bool(q) and st.crop_path_of(q) is not None})
         return out
 
     def families_for(st, subject_id: str) -> Optional[dict]:
@@ -292,8 +308,12 @@ def register(app: FastAPI, svc, bus) -> None:
             today = date.today().isoformat()
             res = p.paper_marks(paper["exam"], {"items": [{"id": x["question_id"], "got": got, "max": mx} for x, got, mx in rows],
                                                 "seed": paper.get("seed")}, today=today, extra_bank=extra)
+            # each line keeps the level its question has now (wave EW14), so the ladder counts it there even after a
+            # relabel; a generated numerical (a template) is no question on file and has none. One read of the store.
+            levels = level_now(st, [x["question_id"] for x, _, _ in rows if x.get("source") in ("hand", "rule")])
             gen.append_attempts(st, [{"question_id": x["question_id"], "paper_id": paper["id"], "got": got, "max": mx,
-                                      "marked_by": "you", "date": today} for x, got, mx in rows])
+                                      "marked_by": "you", "date": today, "level": levels.get(x["question_id"])}
+                                     for x, got, mx in rows])
             got_sum, max_sum = sum(g for _, g, _ in rows), sum(m for _, _, m in rows)
             publish(f"marks saved: {_g(got_sum)} of {_g(max_sum)}")
             return api.ok("live", f"Saved marks for {_plural(len(rows), 'question', 'questions')}: {_g(got_sum)} of {_g(max_sum)}.",

@@ -9,11 +9,15 @@
 
 The subject is the paper nearest in date on his date sheet (ww_engines inputs, the rows ww_exams reads) unless he names
 one; the topics follow the counted order of R-17 (ww_pyq.next.practise_next with the same terms, over every topic, not a
-gap), one accepted question a topic, none that stood on the last three sheets of the subject. A sheet once built is kept
-as it is, so the same day and subject always answer the same sheet. Marks go where R-27 sends them, the plan's
-paper_marks list of the topic, tagged origin "sheet" and the sheet id so a second post for a question replaces the
-first instead of counting twice; that list is what R-17's proficiency reads, so the order moves with them. They are not
-added to attempts.jsonl or exam_prep papers: those hold generated papers, and the ledger reads sheets from their files.
+gap), one accepted question a topic, none that stood on the last three sheets of the subject. Within a topic the
+question is of the level he stands on there (ladder.stands_on over the same questions and marks as R-76, then
+ladder.order_for_sheet: that level, the nearest below, then above, unlabelled last); each item carries `level` and its
+why carries `stands_on` and the ladder's sentence. A build reads the store once. A sheet once built is kept as it is,
+so the same day and subject always answer the same sheet. Marks go where R-27 sends them, the plan's paper_marks list
+of the topic, tagged origin "sheet" and the sheet id so a second post for a question replaces the first instead of
+counting twice (tonight.write_marks, the one writer R-84 shares); that list is what R-17's proficiency reads, so the
+order moves with them. Each mark keeps `level`, its question's level when it was marked. They are not added to
+attempts.jsonl or exam_prep papers: those hold generated papers, and the ledger reads sheets from their files.
 
 The clock rides on the app's reminder scheduler (routes_reminders, which sorts first and leaves svc.reminder_scheduler):
 its once-a-second tick also looks at this clock, at most every 30 seconds, and the reminder is raised through
@@ -31,8 +35,9 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import routes_ww_pyq_ladder as ladder_routes
 from . import ww_generator
-from .ww_pyq import api, next as pnext, patterns, printset, tag, tonight
+from .ww_pyq import api, ladder, next as pnext, patterns, printset, tag, tonight
 from .ww_pyq import store as store_mod
 
 SOURCE = "your papers on file and your date sheet"
@@ -115,18 +120,28 @@ def register(app: FastAPI, svc, bus) -> None:
     def days_left_for(subject_id: str, day: str) -> Optional[int]:
         return next((r["days_left"] for r in papers_ahead(day, None) if r["subject"] == subject_id), None)
 
-    def accepted_of(st, sid: str) -> dict:
+    def accepted_of(papers: list[dict], questions: list[dict]) -> dict:
         # a question prints from its words or its page crop; one with neither cannot stand on a sheet. Marks on file, or
         # marks not printed (a question bank's, wave EW11). A solution's items and an item judged not a question never
-        # stand: the counted order leaves them out already (patterns), and so does this.
-        sols = {p["id"] for p in st.list_papers(sid) if p.get("role") == "solution"}
-        return {q["id"]: q for q in st.list_questions(subject=sid, status="accepted")
-                if tonight.can_stand(q) and q["paper_id"] not in sols and q.get("not_question") is not True
+        # stand: the counted order leaves them out already (patterns), and so does this. Rows already read: a build
+        # reads the store once (wave EW14 W5).
+        sols = {p["id"] for p in papers if p.get("role") == "solution"}
+        return {q["id"]: q for q in questions
+                if q.get("status") == "accepted" and tonight.can_stand(q) and q["paper_id"] not in sols
+                and q.get("not_question") is not True
                 and (str(q.get("text") or "").strip() or (q.get("crop") or {}).get("png"))}
 
-    def counted_order(st, sub: dict, sid: str) -> tuple[list[dict], dict]:
+    def standing_of(st, sid: str, papers: list[dict], questions: list[dict], keys: list[str]) -> dict:
+        """{topic key: (level or None, sentence)} for the topics of the counted order: ladder.stands_on over the topic's
+        accepted questions and the ledger's marks, the same inputs as R-76. The setting is read once a build."""
+        pct = ladder.load_settings(st)["pass_percent"]
+        by_q = ladder_routes.questions_by_topic(papers, questions)
+        by_a, _ = ladder_routes.marks_by_topic(st, sid)
+        return {k: ladder.stands_on(ladder.rows_for_topic(by_q.get(k, []), by_a.get(k, [])), pct) for k in keys}
+
+    def counted_order(st, sub: dict, sid: str, papers: list[dict], questions: list[dict]) -> tuple[list[dict], dict]:
         """R-17 as routes_ww_pyq_patterns computes it: the same patterns, proficiency, attempts and syllabus weights."""
-        ps = patterns.compute_patterns(st.list_questions(subject=sid), st.list_papers(sid))
+        ps = patterns.compute_patterns(questions, papers)
         keys = [t["key"] for t in ps["topics"]]
         saved = plan().load() or {}
         states = ((saved.get("exam_prep") or {}).get(sid) or {}).get("topics") or {}
@@ -136,18 +151,23 @@ def register(app: FastAPI, svc, bus) -> None:
         weights = {t["key"]: {"high": 3, "med": 2, "low": 1}.get(t.get("weight", "med"), 2) for t in tag.topics_of(sub)}
         return pnext.practise_next(ps, prof, _ALL_MINUTES, attempts=attempts, weights=weights), ps
 
-    def answer_of(st, sheet: dict) -> dict:
-        """The stored sheet with each item's words, its crop reference and the terms that chose it."""
+    def answer_of(st, sheet: dict, questions: Optional[list[dict]] = None) -> dict:
+        """The stored sheet with each item's words, its crop reference and the terms that chose it. The questions are
+        found in one pass over the store (or in the rows the caller read): a get_question per item read every question
+        file until it hit, 12 items times 90 files on a store of his size (wave EW14 W5)."""
         why = tonight.load_why(st, sheet["id"])
         got = {m["question_id"]: m for m in sheet.get("marks") or []}
+        want = {it["question_id"] for it in sheet.get("items") or []}
+        rows = questions if questions is not None and want <= {q["id"] for q in questions} else st.list_questions()
+        by_id = {q["id"]: q for q in rows if q["id"] in want}
         items = []
         for it in sheet.get("items") or []:
             qid = it["question_id"]
+            q = by_id.get(qid) or {}               # deleted since: the row stays, its words are gone
             try:
-                q = st.get_question(qid)
-                crop = f"/api/mission/pyq/crops/{qid}" if st.crop_path_of(q) is not None else None
-            except (KeyError, ValueError, OSError):
-                q, crop = {}, None                 # deleted since: the row stays, its words are gone
+                crop = f"/api/mission/pyq/crops/{qid}" if q and st.crop_path_of(q) is not None else None
+            except (ValueError, OSError):
+                crop = None
             w = why.get(qid)
             if isinstance(w, dict) and "measured" not in w:
                 # a sheet built before why carried measured: the stored proficiency is R-17's default exactly when the
@@ -156,9 +176,14 @@ def register(app: FastAPI, svc, bus) -> None:
                 p = w.get("proficiency")
                 real = isinstance(p, (int, float)) and not isinstance(p, bool)
                 w = {**w, "measured": real and p != pnext.UNMEASURED}
+            if isinstance(w, dict) and "stands_on" not in w:
+                # a sheet built before the ladder chose (wave EW14): it says so, it does not guess a level afterwards
+                w = {**w, "stands_on": None, "ladder": "Built before the sheet used the ladder."}
+            # the level the item was built with; a sheet from before EW14 has none stored, so the question's today
+            level = it["level"] if "level" in it else tonight._level_of(q) if q else None
             # origin and text_status come from the question, so a model draft, a variant or OCR text is marked on the
             # sheet; added to the answer only, the sheet file keeps its shared shape
-            items.append({**it, "text": str(q.get("text") or ""), "crop": crop, "why": w,
+            items.append({**it, "level": level, "text": str(q.get("text") or ""), "crop": crop, "why": w,
                           "origin": q.get("origin") or ("paper" if q else None), "text_status": q.get("text_status"),
                           "mark": got.get(qid), "marks_note": NOT_PRINTED_NOTE if it.get("marks") is None else ""})
         return {**sheet, "items": items, "unmarked": tonight.unmarked(sheet)}
@@ -180,23 +205,29 @@ def register(app: FastAPI, svc, bus) -> None:
         old = tonight.find_sheet(st, sid)
         if old is not None:
             return "live", f"The sheet of {day}: {_plural(len(old['items']), 'question', 'questions')}, {name_of(sub)}.", answer_of(st, old), sub, left
-        accepted = accepted_of(st, sid_subject)
+        # the store once a build: the papers, the subject's questions, and from them the accepted, the counted order
+        # and the ladder (it was three reads of every question file, and one more per item for the answer)
+        papers = st.list_papers(sid_subject)
+        questions = st.list_questions(subject=sid_subject)
+        accepted = accepted_of(papers, questions)
         if not accepted:
             return "waiting", f"No accepted question for {name_of(sub)} yet.", None, sub, left
-        picks, _ = counted_order(st, sub, sid_subject)
+        picks, _ = counted_order(st, sub, sid_subject, papers, questions)
         if not picks:
             return "waiting", f"No topic of {name_of(sub)} has {pnext.MIN_QUESTIONS} reviewed questions yet.", None, sub, left
+        standing = standing_of(st, sid_subject, papers, questions, [p.get("key") for p in picks])
         recent = tonight.recent_question_ids(st, sid_subject, day)
-        chosen = tonight.choose(picks, accepted, recent, s["count"], sid)
+        chosen = tonight.choose(picks, accepted, recent, s["count"], sid, {k: v[0] for k, v in standing.items()})
         if not chosen:
             return ("waiting", f"Every question of the counted topics stood on the last {tonight.RECENT_SHEETS} sheets of {name_of(sub)}.",
                     None, sub, left)
         sheet = tonight.make_sheet(sid, day, sid_subject, chosen, datetime.now().isoformat(timespec="seconds"))
-        why = {q["id"]: tonight.why_of(p, left) for p, q in chosen}
+        why = {q["id"]: tonight.why_of(p, left, standing.get(p.get("key"))) for p, q in chosen}
         tonight.save_sheet(st, sheet, why)
         publish(f"tonight's sheet built: {len(chosen)} questions")
         short = "" if len(chosen) >= s["count"] else f" {_plural(len(chosen), 'topic', 'topics')} had a question to give."
-        return "live", tonight.reminder_text(len(chosen), name_of(sub), left) + "." + short, answer_of(st, sheet), sub, left
+        return ("live", tonight.reminder_text(len(chosen), name_of(sub), left) + "." + short,
+                answer_of(st, sheet, questions), sub, left)
 
     def today() -> str:
         return date.today().isoformat()
@@ -211,12 +242,13 @@ def register(app: FastAPI, svc, bus) -> None:
             ahead = papers_ahead(day, s["horizon_days"])
             known = {str(x.get("id") or "").lower(): x for x in subjects()}
             mine = [r for r in ahead if r["subject"] in known]
-            sheet = next((x for x in tonight.list_sheets(st) if x.get("date") == day
+            every = tonight.list_sheets(st)            # once a call, not once a question asked of it
+            sheet = next((x for x in every if x.get("date") == day
                           and (not mine or x.get("subject") == mine[0]["subject"])), None)
             if sheet is None:
-                sheet = next((x for x in tonight.list_sheets(st) if x.get("date") == day), None)
+                sheet = next((x for x in every if x.get("date") == day), None)
             waiting_rows = [{"id": x["id"], "date": x["date"], "subject": x["subject"], "unmarked": tonight.unmarked(x)}
-                            for x in tonight.list_sheets(st) if (x.get("date") or "") < day and tonight.unmarked(x)]
+                            for x in every if (x.get("date") or "") < day and tonight.unmarked(x)]
             body = {"sheet": answer_of(st, sheet) if sheet else None, "awaiting_marks": waiting_rows, "settings": s,
                     "next_papers": public(ahead)}
             if not s["on"]:
@@ -224,7 +256,8 @@ def register(app: FastAPI, svc, bus) -> None:
             if not mine:
                 return api.ok("waiting", f"No paper on the date sheet in the next {_plural(s['horizon_days'], 'day', 'days')}.", SOURCE, **body)
             sub = known[mine[0]["subject"]]
-            if sheet is None and not accepted_of(st, mine[0]["subject"]):
+            if sheet is None and not accepted_of(st.list_papers(mine[0]["subject"]),
+                                                 st.list_questions(subject=mine[0]["subject"], status="accepted")):
                 return api.ok("waiting", f"No accepted question for {name_of(sub)} yet.", SOURCE, **body)
             if sheet is None:
                 return api.ok("live", f"Tonight's sheet is built at {s['hour']}: {name_of(sub)}, paper in "
@@ -285,24 +318,13 @@ def register(app: FastAPI, svc, bus) -> None:
                 raise ValueError("Send the marks as {items: [{question_id, got, minutes?, out_of?, keep?}]}.")
             with tonight._LOCK:
                 sheet = tonight.load_sheet(st, sid)
-                new, kept = tonight.apply_marks(sheet, body["items"], datetime.now().isoformat(timespec="seconds"))
+                new, kept = tonight.apply_marks(sheet, body["items"], datetime.now().isoformat(timespec="seconds"),
+                                                tonight.levels_now(st, sheet))
                 keep = tonight.keeps(body["items"])
-                by_q = {it["question_id"]: it for it in sheet["items"]}
-                day = today()
-                # where R-27 writes (Plan.paper_marks): the topic's list in paper_marks, oldest first, 40 kept. The tag
-                # lets a second post replace its own entry; R-27 cannot replace, so its rows are never touched here.
-                with p._lock:
-                    state = p.load(day)
-                    pm = state.setdefault("paper_marks", {}).setdefault(sheet["subject"], {})
-                    for m in kept:
-                        lst = pm.setdefault(by_q[m["question_id"]]["topic_key"], [])
-                        lst[:] = [e for e in lst if not (e.get("sheet") == sid and e.get("q") == m["question_id"])]
-                        lst.append({"date": day, "got": m["got"], "max": m["max"], "q": m["question_id"], "origin": "sheet", "sheet": sid})
-                        del lst[:-40]
-                    p.save(state)
-                    states = ((state.get("exam_prep") or {}).get(sheet["subject"]) or {}).get("topics") or {}
-                    keys = sorted({by_q[m["question_id"]]["topic_key"] for m in kept})
-                    prof = ww_generator.proficiency(states, pm, keys)
+                # the one writer R-84 also goes through (tonight.write_marks): where R-27 writes, tagged so a second
+                # post replaces its own entry; it answers the proficiency of the topics touched
+                prof = tonight.write_marks(p, sheet, kept, today())
+                keys = sorted(prof)
                 tonight.save_sheet(st, new)
             # keep: his out_of becomes the question's own marks, set by hand (marks_source "hand"); the sheet's item stays
             # as it was built, its mark row holds the same number as max

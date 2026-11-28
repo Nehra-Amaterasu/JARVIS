@@ -5,7 +5,7 @@
     GET    /api/mission/pyq/papers/{pid}                    R-03 one paper, its counts and which page pictures exist
     PATCH  /api/mission/pyq/papers/{pid}                    R-04 edit title, subject, year, exam_kind, source_note or role (paper, question_bank, solution, notes)
     DELETE /api/mission/pyq/papers/{pid}                    R-05 remove a paper with its questions and crops
-    GET    /api/mission/pyq/questions?paper=&subject=&status=&limit=&offset=   R-06 questions in review or accepted
+    GET    /api/mission/pyq/questions?paper=&subject=&status=&held=&limit=&offset=   R-06 questions in review or accepted, each pending one with what the rule held back
     PATCH  /api/mission/pyq/questions                       R-07 {ids, set}: accept, reject or correct questions (level 1 to 5 or null too), all or none
     GET    /api/mission/pyq/crops/{qid}                     R-08 the page crop of a question as image/png
     GET    /api/mission/pyq/coverage?subject=               R-09 what a subject has, against the floor for a pattern
@@ -13,12 +13,17 @@
     PUT    /api/mission/pyq/folder                          R-11 {path}: choose the folder, or null to stop
 
 Every JSON answer is {state, reason, source, ...} (ww_pyq/api.py); the screen prints `reason` as it is.
-A question without marks cannot be accepted ("Give its marks first."), and a PATCH naming one unknown
+R-06 gives every pending question `held`: "" when acceptance by rule (R-70) would take it, else the first reason it
+will not, one of HELD_REASONS word for word; accepted and rejected ones carry null. `held=1` answers only pending
+questions with a reason, `held=0` only those the rule would take; `total` follows the filter and `held_counts`
+{reason: n} counts the reasons over the whole filter, not one page. A question without marks cannot be accepted
+("Give its marks first."), and a PATCH naming one unknown
 id changes nothing. Nothing here predicts a paper or a result. The store is read at request time through
 the module (ww_pyq.store.default_store) so a test can point it at a scratch folder.
 """
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any, Optional
 
 from fastapi import Body, FastAPI, HTTPException, Query
@@ -40,6 +45,21 @@ _MAX_IDS = 200
 
 def _store():
     return store_mod.default_store()
+
+
+# The reasons acceptance by rule (R-70, prep.why_not_trusted) gives for a pending question it will not take, in the
+# order it checks them; R-06 prints them as `held` word for word (wave EW14 W2). A test pins this set to prep.py.
+HELD_REASONS = ("a solution sheet", "notes, not a paper", "not from a text layer", "40 characters or fewer",
+                "not a question", "no subject", "no marks", "no unit and topic")
+
+
+def held_reason(q: dict, paper: dict) -> Optional[str]:
+    """"" when acceptance by rule would take a pending question, else the first reason it will not; None for an
+    accepted or rejected question (the rule has nothing left to decide)."""
+    if q.get("status") != "pending":
+        return None
+    from .ww_pyq.prep import why_not_trusted
+    return why_not_trusted(q, paper)
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -192,20 +212,33 @@ def register(app: FastAPI, svc, bus) -> None:
     # ------------------------------------------------------------------ questions
     @app.get("/api/mission/pyq/questions")
     async def questions(paper: Optional[str] = None, subject: Optional[str] = None, status: Optional[str] = None,
-                        limit: int = Query(100), offset: int = Query(0)):
+                        held: Optional[str] = None, limit: int = Query(100), offset: int = Query(0)):
         def work():
             st = _store()
             if status in ("",):
                 status_ = None
             else:
                 status_ = status
+            if held not in (None, "", "0", "1"):
+                raise ValueError("held is 1 (only what the rule holds back) or 0 (only what it would take).")
+            # one read of the store a call: the papers once, the questions once; the paper of each question is looked
+            # up in hand (a store lookup per question read every question file again)
+            papers = {p["id"]: p for p in st.list_papers()}
             rows = st.list_questions(paper_id=paper or None, status=status_, subject=_subject(subject))
+            for q in rows:
+                q["held"] = held_reason(q, papers.get(q["paper_id"]) or {})
+            if held in ("0", "1"):
+                rows = [q for q in rows if q["held"] is not None and bool(q["held"]) == (held == "1")]
             total = len(rows)
+            counts = dict(Counter(q["held"] for q in rows if q["held"]))
             lo, n = max(0, offset), max(1, min(limit, 500))
             page = [{**q, "has_crop": st.crop_path_of(q) is not None} for q in rows[lo:lo + n]]
             if not total:
-                return api.items(page, "waiting", "No questions match.", SOURCE, total=0)
-            return api.items(page, "live", f"{_plural(total, 'question', 'questions')}.", SOURCE, total=total)
+                return api.items(page, "waiting", "No questions match.", SOURCE, total=0, held_counts=counts)
+            reason = f"{_plural(total, 'question', 'questions')}."
+            if counts:
+                reason += f" The rule holds back {sum(counts.values())} of the pending ones; each says why."
+            return api.items(page, "live", reason, SOURCE, total=total, held_counts=counts)
         return await run_in_threadpool(api.guard, work)
 
     @app.patch("/api/mission/pyq/questions")

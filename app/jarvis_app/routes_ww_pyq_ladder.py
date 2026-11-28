@@ -38,16 +38,24 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def gather(st, sid: str) -> tuple[dict, dict, list[dict]]:
-    """({topic key: [accepted question]}, {topic key: [marks row]}, skipped) for one subject."""
-    papers = {p["id"]: p for p in st.list_papers(sid)}
+def questions_by_topic(papers: list[dict], questions: list[dict]) -> dict:
+    """{topic key: [accepted question]} from rows already read, so a caller that read the store once (the evening
+    sheet, R-57) does not read it again."""
+    by_id = {p["id"]: p for p in papers}
     by_q: dict[str, list[dict]] = {}
-    for q in st.list_questions(subject=sid, status="accepted"):
-        if role_of(papers.get(q["paper_id"])) in HELD_ROLES or q.get("not_question") is True:
+    for q in questions:
+        if q.get("status") != "accepted":
+            continue
+        if role_of(by_id.get(q["paper_id"])) in HELD_ROLES or q.get("not_question") is True:
             continue
         if q.get("unit") is None or not str(q.get("topic") or "").strip():
             continue
         by_q.setdefault(ww_generator.topic_key(q["unit"], q["topic"]), []).append(q)
+    return by_q
+
+
+def marks_by_topic(st, sid: str) -> tuple[dict, list[dict]]:
+    """({topic key: [marks row]}, skipped): the ledger's marks, sheets and attempts.jsonl; no question file is read."""
     sheets, skipped = read_sheets(st)
     a, s1 = ledger.sheet_rows(sheets, sid)
     lines, gen_papers = read_paper_marks(st)
@@ -55,7 +63,14 @@ def gather(st, sid: str) -> tuple[dict, dict, list[dict]]:
     by_a: dict[str, list[dict]] = {}
     for r in a + b:
         by_a.setdefault(r["topic_key"], []).append(r)
-    return by_q, by_a, skipped + s1 + s2
+    return by_a, skipped + s1 + s2
+
+
+def gather(st, sid: str) -> tuple[dict, dict, list[dict]]:
+    """({topic key: [accepted question]}, {topic key: [marks row]}, skipped) for one subject."""
+    by_q = questions_by_topic(st.list_papers(sid), st.list_questions(subject=sid, status="accepted"))
+    by_a, skipped = marks_by_topic(st, sid)
+    return by_q, by_a, skipped
 
 
 def register(app: FastAPI, svc, bus) -> None:

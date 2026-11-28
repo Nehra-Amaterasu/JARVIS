@@ -25,7 +25,8 @@ Where each number comes from, so it can be redone by hand:
     from a sheet (the last mark of a question on a sheet replaces the earlier one, as R-58 says) or from a generated
     paper (one sitting of one question per paper and day: a later line that day is a correction and replaces it;
     a mark outside 0..max or not a finite number is left out and reported). minutes is the sum of the minutes he typed,
-    null when no row of the topic has any.
+    null when no row of the topic has any. A row carries `level` when its stored mark does (stamped since wave EW14
+    with the level the question had when marked), so ladder.rows_for_topic counts it at that level.
   - a hole is a count of zero (no_notes, no_past_question, never_practised) or `got` under half of `max` over at least
     2 attempts (under_half): one mark under half is one bad evening, two are a pattern he can see.
 The pace (R-62) is plain division on his own log: over the last 7 days with a mark (fewer when fewer exist), the
@@ -126,6 +127,8 @@ def sheet_rows(sheets: Iterable[dict], subject: str) -> tuple[list[dict], list[d
                 continue
             row = {"at": str(m.get("at") or day), "source": "sheet", "source_id": str(sh.get("id") or ""), "question_id": qid,
                    "topic_key": keys[qid][0], "got": got, "max": mx, "minutes": _num(m.get("minutes"))}
+            if "level" in m:                       # stamped since EW14; an older mark has no key and counts at today's level
+                row["level"] = m["level"]
             # a second mark for the same question replaces the first (R-58): the later one stands
             if qid not in last or str(row["at"]) >= str(last[qid]["at"]):
                 last[qid] = row
@@ -163,10 +166,12 @@ def paper_rows(attempts: Iterable[dict], papers: dict, subject: str) -> tuple[li
         # R-27 refuses a question twice in one post but appends a second post, so a corrected mark is a second line:
         # on the same paper and day the later line replaces the earlier (as a second post does on a sheet, R-58);
         # on another day it is another sitting and counts again
-        last[(pid, str(a["question_id"]), day)] = {
-            "at": day, "source": "paper", "source_id": str(pid), "question_id": str(a["question_id"]),
-            "topic_key": ww_generator.topic_key(seat.get("unit"), str(seat.get("topic") or "")),
-            "got": got, "max": mx, "minutes": None}
+        row = {"at": day, "source": "paper", "source_id": str(pid), "question_id": str(a["question_id"]),
+               "topic_key": ww_generator.topic_key(seat.get("unit"), str(seat.get("topic") or "")),
+               "got": got, "max": mx, "minutes": None}
+        if "level" in a:                           # stamped by R-27 since EW14; older lines count at today's level
+            row["level"] = a["level"]
+        last[(pid, str(a["question_id"]), day)] = row
     rows.extend(last.values())
     return rows, skipped
 
@@ -204,10 +209,21 @@ def _hole(item: dict, kind: str) -> dict:
     return {"key": item["key"], "kind": kind, "sentence": text}
 
 
+def note_sources(notes: list[dict], topics: list[dict], unit_titles: Optional[dict] = None) -> dict:
+    """{topic key: [{file_id, title}]}: the notes drafts.passages finds a passage of each topic in, no length cut. Split
+    out of build_ledger so the route can keep it while his note files are unchanged: every paragraph of every note is
+    split and worded once per topic, the part of R-60 that took 1.0 to 1.6 s a call on the real store (28 Nov)."""
+    return {t["key"]: drafts.passages(notes, t["topic"], (unit_titles or {}).get(t["unit"], ""), _NO_CUT)[1] for t in topics}
+
+
 def build_ledger(topics: list[dict], questions: list[dict], papers: list[dict], notes: list[dict],
-                 rows: list[dict], unit_titles: Optional[dict] = None) -> dict:
+                 rows: list[dict], unit_titles: Optional[dict] = None, sources_by_topic: Optional[dict] = None) -> dict:
     """One item per syllabus topic, the holes among them and the totals. `topics` is tag.topics_of(subject),
-    `questions` and `papers` the subject's from the store, `notes` [{file_id, title, text}], `rows` every mark."""
+    `questions` and `papers` the subject's from the store, `notes` [{file_id, title, text}], `rows` every mark.
+    `sources_by_topic` is note_sources(notes, topics, unit_titles) when the caller has it already; `notes` is then not
+    read."""
+    if sources_by_topic is None:
+        sources_by_topic = note_sources(notes, topics, unit_titles)
     past = [q for q in questions if q.get("origin") != "model-draft"]
     ps = patterns.compute_patterns(past, papers)
     by_topic = {t["key"]: t for t in ps["topics"]}
@@ -222,7 +238,7 @@ def build_ledger(topics: list[dict], questions: list[dict], papers: list[dict], 
         key = t["key"]
         pt = by_topic.get(key) or {}
         qids = list(pt.get("questions") or [])
-        _, sources = drafts.passages(notes, t["topic"], (unit_titles or {}).get(t["unit"], ""), _NO_CUT)
+        sources = sources_by_topic.get(key) or []
         mine = marks_by.get(key) or []
         mins = [r["minutes"] for r in mine if r.get("minutes") is not None]
         item = {"key": key, "unit": t["unit"], "topic": t["topic"], "syllabus_weight": WEIGHTS.get(t.get("weight", "med"), 2),

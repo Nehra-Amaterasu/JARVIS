@@ -278,7 +278,8 @@ def test_r27_refuses_bad_marks_writes_marked_by_you_and_moves_the_topic(env):
     lines = [json.loads(x) for x in (st.root / "attempts.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(x["question_id"], x["paper_id"], x["marked_by"]) for x in lines] == [(own[0]["question_id"], gp["id"], "you"),
                                                                                   (tpl["question_id"], gp["id"], "you")]
-    assert set(lines[0]) == {"question_id", "paper_id", "got", "max", "marked_by", "date"}
+    assert set(lines[0]) == {"question_id", "paper_id", "got", "max", "marked_by", "date", "level"}
+    assert lines[0]["level"] is None and lines[1]["level"] is None          # no level on file; a template has none
     pm = plan.load()["paper_marks"]["signals"]
     assert pm[key][-1]["q"] == own[0]["question_id"]
     assert j["proficiency"][key] == round(0.1 * 0.5 + 1.0 * 0.5, 3)                    # it was 0.1 (untapped) before
@@ -318,3 +319,25 @@ def test_security_ids_with_separators_never_reach_a_path(env):
         assert c.post(f"{B}/generated/{bad}/marks", json={"items": [{"id": "x", "got": 1}]}).status_code in (400, 404)
         assert c.put(f"{B}/blueprints/{bad}", json={"blueprint": {"total": 1, "sections": []}}).status_code in (400, 404)
     assert not [p for p in Path(st.paths.root).parent.glob("*.json") if p.name != "inputs.json"]
+
+
+def test_r27_keeps_the_level_a_question_had_when_marked_and_the_ledger_passes_it_on(env):
+    """Wave EW14 W1: a mark typed on a generated paper keeps its question's level, so a relabel later does not move it."""
+    from jarvis_app.routes_ww_pyq_ledger import read_paper_marks
+    from jarvis_app.ww_pyq import ladder, ledger
+    c, st, plan = env
+    pid, ids = own_paper(st)
+    put_bp(c)
+    gp = c.post(f"{B}/papers/generate", json={"exam": "cie-sig", "seed": 4}).json()["paper"]
+    own = [s for x in gp["sections"] for s in x["slots"] if s["source"] in ("hand", "rule")]
+    st.update_question(own[0]["question_id"], {"level": 2})
+    r = c.post(f"{B}/generated/{gp['id']}/marks", json={"items": [{"id": own[0]["question_id"], "got": own[0]["marks"]}]})
+    assert r.status_code == 200, r.text
+    lines = [json.loads(x) for x in (st.root / "attempts.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert lines[-1]["level"] == 2
+    st.update_question(own[0]["question_id"], {"level": 4})               # relabelled after the mark
+    rows, skipped = ledger.paper_rows(*read_paper_marks(st), "signals")
+    assert skipped == [] and [r["level"] for r in rows] == [2]
+    q = st.get_question(own[0]["question_id"])
+    lv = ladder.rows_for_topic([q], rows)
+    assert lv[1]["attempts"] == 1 and lv[3]["attempts"] == 0              # counted at level 2, not today's 4

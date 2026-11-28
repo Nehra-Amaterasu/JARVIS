@@ -36,6 +36,9 @@ ACADEMICS = {"semester": None, "plan": {}, "calendar": {}, "rescue": None, "unre
                           {"id": "maths", "name": "Maths", "kind": "current", "question_bank": [], "units": []}]}
 BANNED = ("important", "likely", "expected", "will be asked", "probability", "chance", "predict")
 TODAY = date.today()
+ITEM_KEYS = {"n", "question_id", "marks", "unit", "topic", "topic_key", "level"}          # level since wave EW14
+MARK_KEYS = {"question_id", "got", "max", "minutes", "at", "level"}
+NO_LADDER = "No accepted question of this topic has a level from 1 to 5 yet, so there is no ladder to stand on."
 IN4 = (TODAY + timedelta(days=4)).isoformat()
 
 
@@ -187,14 +190,15 @@ def test_the_sheet_follows_the_counted_order_and_prints_its_terms(env):
         assert it["n"] == n and it["marks"] == 5 and it["text"].startswith("Explain invented idea") and it["crop"] is None
         t = by[it["topic_key"]]["terms"]
         assert it["why"] == {"days_left": 4, "marks_weight": t["marks_weight"], "share": t["seen_share"],
-                             "proficiency": t["proficiency"], "measured": t["measured"], "syllabus_weight": t["syllabus_weight"]}
+                             "proficiency": t["proficiency"], "measured": t["measured"], "syllabus_weight": t["syllabus_weight"],
+                             "stands_on": None, "ladder": NO_LADDER}
         assert it["why"]["measured"] is False and it["origin"] == "paper" and it["text_status"] == "verified"
-        assert it["question_id"] in by[it["topic_key"]]["question_ids"]
+        assert it["question_id"] in by[it["topic_key"]]["question_ids"] and it["level"] is None
     assert j["reason"] == "Tonight's sheet: 4 questions, Signals, paper in 4 days. 4 topics had a question to give."
     # the file holds the shared shape and nothing else (the ledger reads it)
     raw = json.loads((Path(st.root) / "sheets" / f"{sheet['id']}.json").read_text(encoding="utf-8"))
     assert set(raw) == {"id", "date", "subject", "built_at", "items", "marks"} and raw["marks"] == []
-    assert all(set(it) == {"n", "question_id", "marks", "unit", "topic", "topic_key"} for it in raw["items"])
+    assert all(set(it) == ITEM_KEYS for it in raw["items"])
     assert sheet_files(st) == [f"{sheet['id']}.json"]
     got = c.get(T).json()
     assert got["state"] == "live" and got["sheet"]["id"] == sheet["id"]
@@ -251,7 +255,7 @@ def test_marks_are_checked_kept_and_a_second_post_replaces_the_first(env):
     j = c.post(f"{T}/{sid}/marks", json={"items": [{"question_id": q1, "got": 4}]}).json()
     kept = tonight.load_sheet(st, sid)["marks"]
     assert [(m["question_id"], m["got"], m["max"], m["minutes"]) for m in kept] == [(q1, 4, 5, None), (q2, 5, 5, None)]
-    assert set(kept[0]) == {"question_id", "got", "max", "minutes", "at"}
+    assert set(kept[0]) == MARK_KEYS and kept[0]["level"] is None
     pm = plan.load()["paper_marks"]["signals"]
     rows = [e for lst in pm.values() for e in lst]
     assert sorted((e["q"], e["got"]) for e in rows) == sorted([(q1, 4), (q2, 5)])
@@ -528,7 +532,7 @@ def test_marks_refuse_strings_and_none_and_keep_r27_rows(env):
         assert c.post(f"{T}/{sid}/marks", json={"items": [{"question_id": it["question_id"], "got": got}]}).status_code == 200
     rows = plan.load()["paper_marks"]["signals"][it["topic_key"]]
     assert [(r["got"], r.get("origin")) for r in rows] == [(1, "generated"), (4, "sheet")]
-    assert all(k in ("date", "got", "max", "q", "origin", "sheet", "seed") for r in rows for k in r)
+    assert all(k in ("date", "got", "max", "q", "origin", "sheet", "seed", "level") for r in rows for k in r)
 
 
 def test_one_question_on_two_sheets_keeps_two_rows(env):
@@ -583,9 +587,10 @@ def test_only_accepted_questions_stand_and_the_file_has_the_shared_shape(env):
     assert sheet and not off & {i["question_id"] for i in sheet["items"]}
     raw = json.loads((Path(st.root) / "sheets" / f"{sheet['id']}.json").read_text(encoding="utf-8"))
     assert set(raw) == {"id", "date", "subject", "built_at", "items", "marks"}
-    assert all(set(i) == {"n", "question_id", "marks", "unit", "topic", "topic_key"} for i in raw["items"])
+    assert all(set(i) == ITEM_KEYS for i in raw["items"])
     for it in sheet["items"]:
-        assert set(it["why"]) == {"days_left", "marks_weight", "share", "proficiency", "measured", "syllabus_weight"}
+        assert set(it["why"]) == {"days_left", "marks_weight", "share", "proficiency", "measured", "syllabus_weight",
+                                  "stands_on", "ladder"}
 
 
 @pytest.mark.parametrize("sid", ["2026-11-27-..\\x", "2026-11-27-c:x", "C:%5Cx", "2026-11-27-signäls", "2026-11-27-%2e%2e"])
@@ -651,7 +656,7 @@ def test_a_question_whose_marks_are_not_printed_takes_his_out_of(env):
     assert (q["marks"], q["marks_source"], q["status"]) == (None, "not printed", "accepted")      # no keep: the question stays unmarked
     kept = tonight.load_sheet(st, sid)["marks"]
     assert [(m["question_id"], m["got"], m["max"]) for m in kept] == [(qid, 6, 10), (marked, 4, 5)]
-    assert all(set(m) == {"question_id", "got", "max", "minutes", "at"} for m in kept)                # the shared shape
+    assert all(set(m) == MARK_KEYS for m in kept)                # the shared shape
     row = plan.load()["paper_marks"]["signals"]["2|time constant"][-1]
     assert (row["got"], row["max"], row["q"]) == (6, 10, qid)                                     # proficiency reads got over max
     item = next(i for i in j["sheet"]["items"] if i["question_id"] == qid)
@@ -716,4 +721,117 @@ def test_origin_and_text_status_follow_the_question_and_old_why_reads_measured(e
         assert it["why"]["measured"] is (isinstance(p, (int, float)) and p != 0.5)
     assert any(it["why"]["proficiency"] is None and it["why"]["measured"] is False for it in got)
     raw = json.loads((Path(st.root) / "sheets" / f"{sheet['id']}.json").read_text(encoding="utf-8"))
-    assert all(set(it) == {"n", "question_id", "marks", "unit", "topic", "topic_key"} for it in raw["items"])
+    assert all(set(it) == ITEM_KEYS for it in raw["items"])
+
+
+# ------------------------------------------------------------------ wave EW14 W1: the sheet uses the ladder
+def test_choose_draws_only_among_the_first_level_group_of_the_ladder_order():
+    qs = {"q-a1": {"id": "q-a1", "marks": 5, "level": 1}, "q-b2": {"id": "q-b2", "marks": 5, "level": 2},
+          "q-c2": {"id": "q-c2", "marks": 5, "level": 2}, "q-d0": {"id": "q-d0", "marks": 5, "level": None}}
+    pick = [{"key": "1|aliasing", "unit": 1, "topic": "aliasing", "question_ids": list(qs)}]
+    take = lambda standing, exclude=(): tonight.choose(pick, qs, set(exclude), 3, "2026-11-28-signals", standing)[0][1]["id"]
+    assert take({"1|aliasing": 1}) == "q-a1"                         # his level first
+    assert take({"1|aliasing": 2}) in ("q-b2", "q-c2")
+    assert take({"1|aliasing": 3}) in ("q-b2", "q-c2")               # nothing at 3: the nearest below, never 1
+    assert take({"1|aliasing": 1}, ["q-a1"]) in ("q-b2", "q-c2")     # his level used up: the next group, not the unlabelled
+    assert take({"1|aliasing": None}) != "q-d0" and take(None) != "q-d0"
+    assert take({"1|aliasing": 2}, ["q-a1", "q-b2", "q-c2"]) == "q-d0"
+    # the same sheet id draws the same question; within the group the draw is the sha256 of the id, as before
+    assert take({"1|aliasing": 2}) == take({"1|aliasing": 2})
+
+
+def _levelled_bank(st):
+    """Six invented papers; the six 'aliasing' questions are labelled level 1 (three) and level 2 (three)."""
+    bank(st, papers=6)
+    alias = [q for q in st.list_questions(subject="signals", status="accepted") if q["topic"] == "aliasing"]
+    for i, q in enumerate(alias):
+        st.update_question(q["id"], {"level": 1 if i < 3 else 2})
+    return [q["id"] for q in alias]
+
+
+def _old_sheet(st, day, qids, got):
+    """An earlier sheet holding aliasing questions, each marked `got` of 5 (as R-58 keeps it, with the level)."""
+    sid = tonight.sheet_id(day, "signals")
+    items = [{"n": n, "question_id": q, "marks": 5, "unit": 1, "topic": "aliasing", "topic_key": "1|aliasing", "level": 1}
+             for n, q in enumerate(qids, 1)]
+    marks = [{"question_id": q, "got": got, "max": 5, "minutes": None, "at": f"{day}T20:00:00", "level": 1} for q in qids]
+    tonight.save_sheet(st, {"id": sid, "date": day, "subject": "signals", "built_at": f"{day}T19:00:00",
+                            "items": items, "marks": marks}, {})
+
+
+def test_the_sheet_takes_the_level_he_stands_on_and_says_so(env):
+    c, st, plan, _ = env
+    alias = _levelled_bank(st)
+    sheet = c.post(f"{T}/build", json={}).json()["sheet"]
+    it = next(i for i in sheet["items"] if i["topic_key"] == "1|aliasing")
+    assert it["level"] == 1 and it["question_id"] in alias[:3]         # nothing marked yet: he stands on level 1
+    assert it["why"]["stands_on"] == 1 and it["why"]["ladder"].startswith("You stand on level 1:")
+    raw = json.loads((Path(st.root) / "sheets" / f"{sheet['id']}.json").read_text(encoding="utf-8"))
+    assert next(i for i in raw["items"] if i["topic_key"] == "1|aliasing")["level"] == 1
+    other = next(i for i in sheet["items"] if i["topic_key"] != "1|aliasing")
+    assert other["level"] is None and other["why"]["stands_on"] is None and other["why"]["ladder"] == NO_LADDER
+
+
+def test_once_level_1_is_passed_the_sheet_takes_level_2_though_a_level_1_question_is_free(env):
+    c, st, plan, _ = env
+    alias = _levelled_bank(st)
+    d2, d1 = ((TODAY - timedelta(days=k)).isoformat() for k in (2, 1))
+    _old_sheet(st, d2, alias[:2], 5)                                  # 3 marked attempts on 2 questions, all full marks
+    _old_sheet(st, d1, alias[:1], 4)
+    sheet = c.post(f"{T}/build", json={}).json()["sheet"]
+    it = next(i for i in sheet["items"] if i["topic_key"] == "1|aliasing")
+    assert alias[2] not in {i["question_id"] for i in sheet["items"]}  # level 1, free, but he stands above it
+    assert it["level"] == 2 and it["question_id"] in alias[3:]
+    assert it["why"]["stands_on"] == 2 and "Level 1 is passed." in it["why"]["ladder"]
+    # rebuilt from nothing, the same day and subject draw the same question
+    (Path(st.root) / "sheets" / f"{sheet['id']}.json").unlink()
+    (Path(st.root) / "tonight" / "why" / f"{sheet['id']}.json").unlink()
+    again = c.post(f"{T}/build", json={}).json()["sheet"]
+    assert [i["question_id"] for i in again["items"]] == [i["question_id"] for i in sheet["items"]]
+
+
+def test_a_mark_keeps_the_level_it_was_marked_at_and_a_relabel_does_not_move_it(env):
+    from jarvis_app.ww_pyq import ladder, ledger
+    c, st, plan, _ = env
+    _levelled_bank(st)
+    sheet = c.post(f"{T}/build", json={}).json()["sheet"]
+    it = next(i for i in sheet["items"] if i["topic_key"] == "1|aliasing")
+    plain = next(i for i in sheet["items"] if i["topic_key"] != "1|aliasing")
+    j = c.post(f"{T}/{sheet['id']}/marks", json={"items": [{"question_id": it["question_id"], "got": 4},
+                                                          {"question_id": plain["question_id"], "got": 3}]}).json()
+    envelope(j)
+    kept = {m["question_id"]: m for m in tonight.load_sheet(st, sheet["id"])["marks"]}
+    assert kept[it["question_id"]]["level"] == 1 and kept[plain["question_id"]]["level"] is None
+    pm = plan.load()["paper_marks"]["signals"]["1|aliasing"][-1]
+    assert pm["level"] == 1 and pm["origin"] == "sheet"
+    st.update_question(it["question_id"], {"level": 3})               # relabelled after he marked it
+    rows, _ = ledger.sheet_rows([{"file": "x", "sheet": tonight.load_sheet(st, sheet["id"])}], "signals")
+    row = next(r for r in rows if r["question_id"] == it["question_id"])
+    assert row["level"] == 1
+    lv = ladder.rows_for_topic([st.get_question(it["question_id"])], [row])
+    assert lv[0]["attempts"] == 1 and lv[2]["attempts"] == 0
+    # a mark stored before EW14 has no level key: it counts at the level its question has today
+    old = {k: v for k, v in row.items() if k != "level"}
+    assert ladder.rows_for_topic([st.get_question(it["question_id"])], [old])[2]["attempts"] == 1
+
+
+def test_a_sheet_built_before_the_ladder_reads_without_a_guess(env):
+    c, st, plan, _ = env
+    _levelled_bank(st)
+    sheet = c.post(f"{T}/build", json={}).json()["sheet"]
+    sp = Path(st.root) / "sheets" / f"{sheet['id']}.json"
+    raw = json.loads(sp.read_text(encoding="utf-8"))
+    for i in raw["items"]:
+        i.pop("level")
+    sp.write_text(json.dumps(raw), encoding="utf-8")
+    wp = Path(st.root) / "tonight" / "why" / f"{sheet['id']}.json"
+    old = json.loads(wp.read_text(encoding="utf-8"))
+    for w in old.values():
+        w.pop("stands_on"), w.pop("ladder")
+    wp.write_text(json.dumps(old), encoding="utf-8")
+    got = c.get(f"{T}/sheets/{sheet['id']}").json()["sheet"]["items"]
+    for i in got:
+        assert i["why"]["stands_on"] is None and i["why"]["ladder"] == "Built before the sheet used the ladder."
+    alias = next(i for i in got if i["topic_key"] == "1|aliasing")
+    assert alias["level"] == st.get_question(alias["question_id"])["level"]     # no stored level: the question's today
+

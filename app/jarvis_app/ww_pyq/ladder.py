@@ -6,6 +6,7 @@
     stands_on(levels_rows, pass_percent, top=5)            -> (level or None, sentence)
     topic_ladder(topic, questions, attempts, pass_percent, top=5) -> R-76's item for one topic
     order_for_sheet(candidates, stands_on)                -> the candidates, the level he stands on first
+    sheet_group(question, stands_on)                      -> the group of that order a candidate falls in
     load_settings(store) / save_settings(store, pass_percent)      R-77, the only two that touch a file
 
 Pure apart from the two settings calls: inputs in, dicts out, no clock read. Where each number comes from:
@@ -26,9 +27,10 @@ Pure apart from the two settings calls: inputs in, dicts out, no clock read. Whe
     question is passed he stands on the highest of them, and the sentence says all are passed.
   * `top` is 5 until a subject has a goal (F2, not built): a goal may cap the ladder lower.
   * An attempt is a row {question_id, got, max, level?}. When it carries `level`, that level counts (the level the
-    question had when it was marked; None there means it had none). No producer writes that field yet: the ledger's
-    sheet and paper rows do not carry it, so until the integrator stamps it on each mark, every past mark counts at
-    the level its question has today, and relabelling a question moves its past marks with it.
+    question had when it was marked; None there means it had none). Since wave EW14 every mark R-58, R-84 and R-27
+    keep is stamped with that level (tonight.levels_now, routes_ww_pyq_gen), and ledger.sheet_rows and paper_rows pass
+    it on, so relabelling a question later does not move what he did. A mark stored before EW14 has no `level` key and
+    still counts at the level its question has today.
 """
 from __future__ import annotations
 
@@ -201,14 +203,18 @@ def order_for_sheet(candidates: list[dict], stands_on: Optional[int]) -> list[di
     """The candidates of one topic in the order the sheet should take them: the level he stands on first, then the
     nearest level below (s-1, s-2, ...), then above (s+1, s+2, ...); questions without a level last. Stable: within one
     level the order given is kept. With stands_on None only the unlabelled move to the end."""
-    def key(q: dict) -> tuple:
-        n = _level(q.get("level"))
-        if n is None:
-            return (3, 0)
-        if stands_on is None or n == stands_on:
-            return (0, 0)
-        return (1, stands_on - n) if n < stands_on else (2, n - stands_on)
-    return sorted(candidates, key=key)
+    return sorted(candidates, key=lambda q: sheet_group(q, stands_on))
+
+
+def sheet_group(q: dict, stands_on: Optional[int]) -> tuple:
+    """The group of order_for_sheet a candidate falls in: (0, 0) his level, (1, d) d below, (2, d) d above, (3, 0) no
+    level. The evening sheet draws among the candidates of the first group only (tonight.choose)."""
+    n = _level(q.get("level"))
+    if n is None:
+        return (3, 0)
+    if stands_on is None or n == stands_on:
+        return (0, 0)
+    return (1, stands_on - n) if n < stands_on else (2, n - stands_on)
 
 
 # ------------------------------------------------------------------ R-77 the one setting

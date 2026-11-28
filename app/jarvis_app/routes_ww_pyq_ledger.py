@@ -7,7 +7,8 @@
 This file only gathers the inputs; the counting is ww_pyq/ledger.py. The subject and its syllabus come from svc.plan
 (503 until routes_mission sets it; unknown 404, missing 400), the questions and papers from the pyq store, his notes from
 routes_ww_pyq_drafts.notes_of (the Classroom notes R-50 reads), the marks from two files: the evening sheets N01 writes
-(<pyq store>/sheets/<id>.json) and attempts.jsonl, where R-27 appends each mark typed on a generated paper (the topic is
+(<pyq store>/sheets/<id>.json) and attempts.jsonl (his notes and the passages found in them are kept between calls
+until the manifest or a note file changes), where R-27 appends each mark typed on a generated paper (the topic is
 read from that paper's seat in generated/<id>.json). R-27 also adds each mark to the plan's paper_marks; that copy is not
 read, so a mark is counted once. A sheet file that does not parse is left out and named in `skipped`, never a crash.
 The paper date for R-62 is the nearest paper of the subject today or later on the date sheet (ww_engines inputs).
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import date
 from pathlib import Path
 from typing import Optional
@@ -43,8 +45,87 @@ def _today() -> str:
     return date.today().isoformat()
 
 
+# His notes as R-60 last read them, per subject, kept until a file they came from changes: the Classroom manifest and
+# every note file it names for the subject, each by its time of change (to 100 ns) and size, the test Store._read_text
+# uses for question files. Reading the notes and finding every topic's passages in them took 1.0 to 1.6 s a call on the
+# real store (28 Nov); with nothing changed a call now opens no note file and does no passage search again.
+_NOTES: dict[str, dict] = {}
+_NOTES_LOCK = threading.Lock()
+
+
+def _gcr_root() -> Path:
+    from .ww_gcr import sync as gsync
+    return Path(gsync.GcrStore().root)
+
+
+def _stat(p: Path) -> Optional[tuple]:
+    try:
+        s = p.stat()
+    except OSError:
+        return None
+    return (s.st_mtime_ns, s.st_size)
+
+
+def _note_rels(root: Path, subject: str) -> list[str]:
+    """The note files the manifest names for the subject, by the rule of routes_ww_pyq_drafts.notes_of (a live note
+    of a file whose course, or itself, is of the subject); [] for no manifest or a damaged one."""
+    try:
+        m = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(m, dict) or not isinstance(m.get("files"), dict):
+        return []
+    courses = m.get("courses") if isinstance(m.get("courses"), dict) else {}
+    out = []
+    for r in m["files"].values():
+        if not isinstance(r, dict):
+            continue
+        subj = (courses.get(r.get("course"), {}) or {}).get("subject") or r.get("subject") or ""
+        if str(subj).lower() == subject and r.get("note") and r.get("note_state") == "live":
+            out.append(str(r["note"]))
+    return out
+
+
+def _signature(root: Path, rels: list[str]) -> tuple:
+    return (str(root), _stat(root / "manifest.json")) + tuple((r, _stat(root / r)) for r in rels)
+
+
+def _notes_entry(subject: str) -> dict:
+    """{notes, sources}: the notes from memory while the manifest and every note file are the ones read, else read
+    again. The signature is taken before the read, so a note changed during it is read again on the next call."""
+    root = _gcr_root()
+    with _NOTES_LOCK:
+        hit = _NOTES.get(subject)
+    if hit is not None and _signature(root, hit["rels"]) == hit["sig"]:
+        return hit
+    rels = _note_rels(root, subject)
+    sig = _signature(root, rels)
+    entry = {"rels": rels, "sig": sig, "notes": _drafts_routes.notes_of(subject), "sources": {}}
+    with _NOTES_LOCK:
+        _NOTES[subject] = entry
+    return entry
+
+
 def notes_of(subject: str) -> list[dict]:
-    return _drafts_routes.notes_of(subject)
+    return _notes_entry(subject)["notes"]
+
+
+_NOTES_OF = notes_of                            # a test may put its own notes_of here; then nothing is kept
+
+
+def note_sources_of(subject: str, topics: list[dict], titles: dict) -> tuple[list[dict], Optional[dict]]:
+    """(notes, sources by topic or None). With the module's own notes_of the passages found are kept beside the notes
+    for these topics and unit titles; a syllabus edit is another key, a changed note another entry."""
+    if notes_of is not _NOTES_OF:
+        return notes_of(subject), None
+    entry = _notes_entry(subject)
+    key = tuple((t["key"], t["topic"], titles.get(t["unit"], "")) for t in topics)
+    src = entry["sources"].get(key)
+    if src is None:
+        src = ledger.note_sources(entry["notes"], topics, titles)
+        with _NOTES_LOCK:
+            entry["sources"] = {key: src}       # one syllabus a subject at a time; an old key is not kept
+    return entry["notes"], src
 
 
 def exams() -> list[dict]:
@@ -127,8 +208,8 @@ def register(app: FastAPI, svc, bus) -> None:
             st = _store()
             rows, skipped = marks_of(st, sid)
             titles = {u.get("n"): str(u.get("title") or "") for u in sub.get("units") or []}
-            led = ledger.build_ledger(topics, st.list_questions(subject=sid), st.list_papers(sid), notes_of(sid) if topics else [],
-                                      rows, titles)
+            notes, sources = note_sources_of(sid, topics, titles) if topics else ([], None)
+            led = ledger.build_ledger(topics, st.list_questions(subject=sid), st.list_papers(sid), notes, rows, titles, sources)
             t = led["totals"]
             if not topics:
                 state, reason = "waiting", "This subject has no syllabus topics yet."

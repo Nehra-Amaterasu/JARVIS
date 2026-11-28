@@ -1,24 +1,30 @@
-// The orb (v3 look): one large circle in the middle of the stage, a pillowy raised rim around a sunk well, and four wave lines
-// running through it from left to right, as in the owner's sketch of 25 Nov (yellow, orange, red, violet). Under it the state
-// word, one plain line, and the level as a machine value.
+// JARVIS's face (v3 look, owner 28 Nov): one round dot-matrix display set in the soft clay of the stage, a raised rim around
+// a sunk well, the dots inside the well. Each of the eight modes is its own formation and rhythm (face.ts); under the face
+// the state word, one plain line, and the level row.
 //
-// Motion, and what drives it:
-//   - the MODE (asleep, waking, ready, listening, writing, thinking, speaking, stopped) is the core's own state word (orb.ts);
-//   - the wave HEIGHT follows a level only while voiceState says a real frame is fresh; otherwise it is the mode's fixed loop
-//     height, so a quiet room never looks like a meter reading. The dB text sits beside it ("no level" when there is none);
-//   - asleep is a 5 s CSS breath and nothing else (no frame callback runs while he is off).
-// One requestAnimationFrame loop (jarvis/voice VoiceLoop, capped at 60 fps) writes the eight path `d` values and one custom
-// property per frame: no React render and no layout per frame. It stops when the tab is hidden, when the stage is off screen
-// (IntersectionObserver), on Pause, in reduced motion and under the app's calm setting; each mode then holds a still pose that
-// still differs by shape and colour (STILL_AMP and the CSS of data-mode).
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+// What drives it:
+//   - the MODE is the core's own state word (orb.ts orbModeOf);
+//   - listening and speaking follow a level ONLY while a real frame is fresh (orbLevel `measured`), through the face's attack
+//     and release (60 ms, 280 ms; face.ts); the dots the level lights are the accent, the one use of colour here. Without a
+//     frame the face runs that mode's neutral motion and the level row carries the "no level" mark;
+//   - asleep and stopped are still poses: no frame callback runs while he is off.
+// Drawing: ONE canvas, one requestAnimationFrame loop (jarvis/voice VoiceLoop, capped at 60 fps), the 277 dots batched into at
+// most 18 fills a frame; no React render and no layout per frame (the level row's lit dots are one custom property). The loop
+// stops when the tab is hidden, when the stage is off screen (IntersectionObserver), on Pause, in reduced motion and under
+// the app's calm setting; each mode then holds its still pose, still distinct by shape (FACE_STILL_T).
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { VoiceLoop, browserLoopDeps, type CoreView, type VoiceSignal } from '../voice'
 import { Glint } from '../../shell/v3'
 import { LampGlyph } from '../../shared/lamp'
+import { DotGlyph } from '../../shared/kit/v3'
+import { ORB_WORD, orbLevel, readsLevel, scalarUnit, type OrbLevel, type OrbMode } from './orb'
 import {
-  ORB_WORD, STILL_AMP, WAVES, WAVE_H, WAVE_MODE, WAVE_W, loops, orbLevel, wavePath, waveTarget,
-  type OrbLevel, type OrbMode,
-} from './orb'
+  FACE_CELLS, FACE_CHANGE_S, FACE_STILL_T, NO_DRIVE, faceField, faceLoops, faceTarget, followLevel, followMix, type FaceDrive,
+} from './face'
+import { paint, readInks } from './facePaint'
+
+/** The face's frame cap (see the loop). */
+export const FACE_FPS = 30
 
 /** Reduced motion (the OS) and calm (the app, html[data-motion='calm']) both stop the loop; data-motion='full' is the review override. */
 function readStill(): boolean {
@@ -50,7 +56,7 @@ function useStillPreference(): boolean {
   return still
 }
 
-/** The level as React state, re-read on each frame that arrives (at most 4 times a second) and once when it goes stale. */
+/** The level as React state for the words, re-read on each frame that arrives (at most 4 times a second) and once when stale. */
 function useOrbLevel(signal: VoiceSignal, core: CoreView, mode: OrbMode): OrbLevel {
   const [lvl, setLvl] = useState<OrbLevel>(() => orbLevel(signal, core, Date.now(), mode))
   useEffect(() => {
@@ -78,6 +84,7 @@ function useOrbLevel(signal: VoiceSignal, core: CoreView, mode: OrbMode): OrbLev
   return lvl
 }
 
+/* ------------------------------------------------------------------ the component */
 export interface CoreOrbProps {
   mode: OrbMode
   signal: VoiceSignal
@@ -89,56 +96,132 @@ export interface CoreOrbProps {
   motion?: 'auto' | 'none'
   paused: boolean
   onTogglePause: () => void
-  /** Asleep or stopped: pressing the orb wakes him. Absent while awake (the orb is then a picture). */
+  /** Asleep or stopped: pressing the face wakes him. Absent while awake (the face is then a picture). */
   onWake?: () => void
   busy?: boolean
-  /** Under the words: the wake row or the four lamps. */
+  /** Under the words: the wake row or the voice path. */
   children?: ReactNode
-  /** The two upper corners of the stage, beside the orb: the state at the left, the small keys at the right. At 1366 x 768 the
-   *  bar row they replace cost the conversation 52 px of its 145 (a third of a turn short of three). */
+  /** The two upper corners of the stage, beside the face: the state at the left, the small keys at the right. */
   corners?: { left?: ReactNode; right?: ReactNode }
+  /** The mic's gate threshold as the core sent it (the unit of `level`); marked on the level row while listening. */
+  threshold?: number | null
 }
 
-export function CoreOrb({ mode, signal, coreView, line, simulated = false, motion = 'auto', paused, onTogglePause, onWake, busy, children, corners }: CoreOrbProps) {
+/** The "no level" mark: a hollow ring of dots, the shape the kit gives WAITING, small enough to sit in the level row. */
+const NO_LEVEL_ROWS = ['.#.', '#.#', '.#.'] as const
+/** The level row's 12 dots: one is about 4 percent of the follower's range, enough to see a syllable rise and fall. */
+const METER_ROWS = ['############'] as const
+
+export function CoreOrb({ mode, signal, coreView, line, simulated = false, motion = 'auto', paused, onTogglePause, onWake, busy, children, corners, threshold = null }: CoreOrbProps) {
   const prefersStill = useStillPreference()
   const still = motion === 'none' || prefersStill || paused
   const level = useOrbLevel(signal, coreView, mode)
   const stage = useRef<HTMLDivElement>(null)
-  const paths = useRef<(SVGPathElement | null)[]>([])
-  const glow = useRef<HTMLSpanElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const probe = useRef<HTMLSpanElement>(null)
+  const meter = useRef<HTMLSpanElement>(null)
   // the loop reads the latest props through a ref, so a new level or mode never re-creates it
   const live = useRef({ mode, signal, coreView })
   live.current = { mode, signal, coreView }
 
-  // the still pose, or the loop's first frame: written once per mode change
-  const stillPaths = useMemo(() => WAVES.map((_, i) => wavePath(i, 0, STILL_AMP[mode], WAVE_MODE[mode].centre, 0)), [mode])
-
   useEffect(() => {
-    const el = stage.current
-    if (!el || still || !loops(mode)) return
+    const el = canvas.current
+    const st = stage.current
+    const ctx = el?.getContext?.('2d') ?? null
+    if (!el || !st || !ctx) return
+    let inks = readInks(probe.current)
+    let px = 0
+    const field = new Float32Array(FACE_CELLS.length)
+    const accent = new Float32Array(FACE_CELLS.length)
+    const prevField = new Float32Array(FACE_CELLS.length)
+    const prevAccent = new Float32Array(FACE_CELLS.length)
+    const fit = (): boolean => {
+      const w = el.clientWidth
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const n = Math.max(1, Math.round(w * dpr))
+      if (n === px) return false
+      px = n
+      el.width = n
+      el.height = n
+      return true
+    }
+    const drawStill = () => {
+      faceField(mode, FACE_STILL_T[mode], NO_DRIVE, field, accent)
+      paint(ctx, px, field, accent, inks, mode === 'fault')
+    }
+    fit()
+    const animate = !still && faceLoops(mode)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (fit() && !animate) drawStill() }) : null
+    ro?.observe(el)
+    // a palette change next door (data-theme, a scheme, the OS ground) re-reads the inks; a still face is repainted at once
+    const onInk = () => { inks = readInks(probe.current); if (!animate) drawStill() }
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(onInk) : null
+    mo?.observe(document.documentElement, { attributes: true })
+    let scheme: MediaQueryList | null = null
+    try { scheme = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null } catch { scheme = null }
+    scheme?.addEventListener?.('change', onInk)
+    const cleanup = () => {
+      ro?.disconnect()
+      mo?.disconnect()
+      scheme?.removeEventListener?.('change', onInk)
+      meter.current?.style.removeProperty('--lv')
+    }
+    if (!animate) {
+      drawStill()
+      return cleanup
+    }
+
     const deps = browserLoopDeps()
-    let amp = WAVE_MODE[mode].amp
     let lastT = performance.now()
     let t = 0
+    let shown: OrbMode = mode
+    let from: OrbMode | null = null
+    let fromT = 0
+    let k = 1
+    const drive: FaceDrive = { measured: false, level: 0, bands: null, mix: 0 }
     const tick = (now: number): boolean => {
       const { mode: m, signal: s, coreView: c } = live.current
       const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000))
       lastT = now
-      const spec = WAVE_MODE[m]
-      t += dt * spec.speed
-      const lv = orbLevel(s, c, Date.now(), m)
-      // ease toward the target in about 120 ms: a display smoothing of the real value, never a held or invented one
-      amp += (waveTarget(m, lv) - amp) * Math.min(1, dt / 0.12)
-      for (let i = 0; i < WAVES.length; i++) {
-        const d = wavePath(i, t, amp, spec.centre, 1)
-        paths.current[i]?.setAttribute('d', d)
-        paths.current[i + WAVES.length]?.setAttribute('d', d)
-        paths.current[i + 2 * WAVES.length]?.setAttribute('d', d)
+      if (m !== shown) {
+        // a new mode: the old formation keeps running while the new one fades in over FACE_CHANGE_S
+        from = shown
+        fromT = t
+        shown = m
+        t = 0
+        k = 0
       }
-      glow.current?.style.setProperty('--orb-l', (lv.measured ? lv.value : 0).toFixed(3))
+      t += dt
+      fromT += dt
+      const target = faceTarget(s, c, Date.now(), shown)
+      drive.measured = target.measured
+      drive.level = followLevel(drive.level, target.measured ? target.value : 0, dt)
+      drive.mix = followMix(drive.mix, target.measured, dt)
+      drive.bands = target.bands
+      faceField(shown, t, drive, field, accent)
+      if (from && k < 1) {
+        k = Math.min(1, k + dt / FACE_CHANGE_S)
+        const e = 1 - (1 - k) ** 3 // ease-out cubic: the new shape arrives fast and settles
+        faceField(from, fromT, NO_DRIVE, prevField, prevAccent)
+        for (let i = 0; i < field.length; i++) {
+          field[i] = prevField[i] + (field[i] - prevField[i]) * e
+          accent[i] *= e
+        }
+      } else from = null
+      paint(ctx, px, field, accent, inks, shown === 'fault')
+      // the row has 12 dots, so the clip moves in twelfths and is written only when it changes: a custom property written
+      // every frame cost 1.75 ms of style per frame in the first run (28 Nov), for a value that changes a few times a second
+      const lit = Math.round(drive.mix * drive.level * 12)
+      if (lit !== shownLit) {
+        shownLit = lit
+        meter.current?.style.setProperty('--lv', (lit / 12).toFixed(4))
+      }
       return true
     }
-    const loop = new VoiceLoop(deps, tick, () => performance.now(), 60)
+    let shownLit = -1
+    // 30 frames a second: a dot display steps by whole dots (a ring moves 5 cells a second, 0.17 of a cell a frame), so 60 adds
+    // nothing the eye can use and doubles the main-thread time of a view that stays open for hours
+    const loop = new VoiceLoop(deps, tick, () => performance.now(), FACE_FPS)
     let onScreen = true
     const io = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver((es) => {
@@ -146,17 +229,21 @@ export function CoreOrb({ mode, signal, coreView, line, simulated = false, motio
         loop.setHidden(!onScreen || deps.hidden())
       })
       : null
-    io?.observe(el)
-    const onVis = () => loop.setHidden(!onScreen || deps.hidden())
+    io?.observe(st)
+    const onVis = () => {
+      lastT = performance.now() // a hidden stretch is not a frame step: the formation resumes where it stopped
+      loop.setHidden(!onScreen || deps.hidden())
+    }
     document.addEventListener('visibilitychange', onVis)
     loop.request()
     return () => {
       loop.dispose()
       io?.disconnect()
       document.removeEventListener('visibilitychange', onVis)
-      glow.current?.style.removeProperty('--orb-l')
+      cleanup()
     }
-  }, [still, mode])
+    // the loop follows mode changes itself (live ref); it is rebuilt only when it must start or stop
+  }, [still, still || !faceLoops(mode) ? mode : 'loop']) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // WCAG 2.1.4: the single-key shortcut works only while focus is inside the stage (VoiceHill's own rule)
@@ -169,33 +256,19 @@ export function CoreOrb({ mode, signal, coreView, line, simulated = false, motio
   const word = ORB_WORD[mode]
   const levelWord = level.measured ? (simulated ? 'SIMULATED' : 'LIVE') : null
   const label = `${word}. ${line.text}`
+  const reads = readsLevel(mode)
   const face = (
     <>
       <span className="jc3-orb-rim" aria-hidden="true" />
       <span className="jc3-orb-well" aria-hidden="true">
-        <span className="jc3-orb-glow" ref={glow} />
+        <canvas className="jc3-face" ref={canvas} data-figure={mode} data-testid="face" />
       </span>
-      <svg className="jc3-orb-marks" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-        <circle className="jc3-orb-ring" cx="100" cy="100" r="78" pathLength="100" />
-        <g className="jc3-orb-orbit" data-n="1"><path d="M100 14a86 86 0 0 1 74.5 43" pathLength="100" /></g>
-        <g className="jc3-orb-orbit" data-n="2"><path d="M100 186a86 86 0 0 1-60.8-25.2" pathLength="100" /></g>
-      </svg>
     </>
-  )
-  // the three copies of each line: a soft glow and the line behind the orb (faded at the field's edges), and the bright line
-  // clipped to the well on top, so the lines read as passing THROUGH the circle and not over its rim
-  const waves = (layer: number, cls: string) => (
-    <svg className={cls} viewBox={`0 0 ${WAVE_W} ${WAVE_H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      {WAVES.map((_, i) => (
-        <path key={i} data-w={i} d={stillPaths[i]} ref={(p) => void (paths.current[i + layer * WAVES.length] = p)} />
-      ))}
-    </svg>
   )
   return (
     <div className="jc3-hero" data-mode={mode} data-measured={level.measured ? 'true' : 'false'} data-form={still ? 'still' : 'live'} data-paused={paused ? 'true' : undefined} onKeyDown={onKey}>
+      <span className="jc3-face-inks" ref={probe} aria-hidden="true"><i data-ink="ink" /><i data-ink="accent" /><i data-ink="fault" /></span>
       <div className="jc3-stage" ref={stage}>
-        {waves(0, 'jc3-waves jc3-waves-glow')}
-        {waves(1, 'jc3-waves jc3-waves-back')}
         {onWake ? (
           <button type="button" className="jc3-orb" onClick={onWake} aria-disabled={busy || undefined} aria-label={`Wake JARVIS. ${line.text}`} aria-keyshortcuts="Control+Shift+Space" data-testid="orb">
             {face}
@@ -203,7 +276,6 @@ export function CoreOrb({ mode, signal, coreView, line, simulated = false, motio
         ) : (
           <div className="jc3-orb" role="img" aria-label={label} data-testid="orb">{face}</div>
         )}
-        {waves(2, 'jc3-waves jc3-waves-front')}
         {corners?.left && <div className="jc3-corner" data-side="left">{corners.left}</div>}
         {corners?.right && <div className="jc3-corner" data-side="right">{corners.right}</div>}
         <Glint />
@@ -217,7 +289,21 @@ export function CoreOrb({ mode, signal, coreView, line, simulated = false, motio
           {line.text}
         </p>
         {level.text && (
-          <p className="jc3-level" data-testid="orb-level" data-measured={level.measured ? 'true' : 'false'}>
+          <p className="jc3-level" data-testid="orb-level" data-measured={level.measured ? 'true' : 'false'} data-reads={reads ? 'true' : undefined}>
+            {reads && (
+              <span className="jc3-meter" ref={meter} aria-hidden="true" data-testid="face-meter"
+                // still (reduced motion, Pause): the words' own reading, at most 4 times a second; live, the loop writes --lv per frame
+                style={still ? ({ ['--lv' as string]: level.measured ? level.value.toFixed(3) : '0' }) : undefined}>
+                <DotGlyph rows={METER_ROWS} pitch={4} className="jc3-meter-base" />
+                <DotGlyph rows={METER_ROWS} pitch={4} className="jc3-meter-lit" />
+                {mode === 'listening' && typeof threshold === 'number' && (
+                  <span className="jc3-meter-thr" data-testid="face-threshold" style={{ ['--thr' as string]: scalarUnit(threshold).toFixed(3) }} />
+                )}
+              </span>
+            )}
+            {reads && !level.measured && (
+              <span className="jc3-nolevel" data-testid="face-nolevel" aria-hidden="true"><DotGlyph rows={NO_LEVEL_ROWS} pitch={4} /></span>
+            )}
             <span role="meter" aria-label="Voice level" aria-valuemin={0} aria-valuemax={100}
               aria-valuenow={level.measured ? Math.round(level.value * 100) : undefined}
               aria-valuetext={level.measured ? `${level.text}, ${levelWord}` : 'no reading'}>

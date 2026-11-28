@@ -79,11 +79,24 @@ Disabled at user scope (`enabledPlugins` in `~/.claude/settings.json`), taking e
 
 Kept and working: ECC (synced), agentkeeper (local mode, no account key), agentic-sdlc, claude-context-optimizer, security-guidance, claude-mem (newest copy; waits for Bun), and every skill-only plugin.
 
-### Still open (needs the owner)
+### Repaired after the owner's go-ahead (same day)
 
-- **claude-damn** works only once `python3` is real. Once it runs, it blocks every Bash command over 500 characters, with more than 10 statements, or with an inline Python/Node script. Turning it on mid-wave would stall the running lanes, so it waits for a decision.
-- **claude-mem** needs Bun and `npx claude-mem install`. It records every tool call; the observer can be pointed at an outside model API, which matters for the private notes.
-- **The real speed-up** is fewer chats open at once and fewer plugins per chat. Six chats × 262 plugins is what saturates the CPU; disabling the 22 above removes their hooks and processes but leaves about 230 skill-only plugins in the context.
+- **claude-damn: on.** `python3` now resolves to a hard link `python3.exe` beside `python.exe` in `%LOCALAPPDATA%\Programs\Python\Python314` (3.14.3), ahead of the Store stub on PATH. Tested through the hook: `ls -la` allowed, an inline heredoc denied, a 605-character command denied. Minutes later it denied a real 11-statement command of mine. Each check took 4-17 s on the loaded machine against its 10 s limit; idle Python starts in about 0.2 s.
+- **claude-mem: on.** Bun 1.4.5 installed through winget (`Oven-sh.Bun`). The plugin's own `ensure-launcher.cjs` compiled `%LOCALAPPDATA%\claude-mem\bin\claude-mem.exe` (115 MB, protocol 4) and added that folder to the user PATH. Its SessionStart context hook then ran in 2.9 s with exit 0. `npx claude-mem install` was not used, because it fetches the latest package and could register a second copy. Its first output is an advert for its paid Cloud Sync, which would upload the recorded tool calls; it is not enabled.
+- Chats that were open before this need a restart to pick up the new PATH and the disables.
+
+### Second pass (same day, owner's correction): anchor-memory and claude-eta back on
+
+- **claude-eta: re-enabled.** It times every task, learns real durations, and has a repair-loop detector: the same error 3 times gives a warning, 5 times blocks and forces a change of approach. That is useful in long agentic loops. Its timeouts came from the overload, not from a bug.
+- **anchor-memory: on, as a local fork** in `~/.claude/skills/anchor-memory` (`anchor-memory@skills-dir`, v0.1.0-named.1); the synced copy stays disabled, so plugin updates cannot undo the change. The owner wants it because chats are exported to other agents, and there they arrive named by a summarizer's boilerplate first line ("This session is being continued from a previous conversation...").
+  - Upstream it wrote only git status and recent commits (`.anchor/session-state.md`) and pointed at a `memory/HANDOFF.md` that this repo does not have. The generic names came from ECC's session file, which lists the first line of every message, system notices included.
+  - The fork adds `hooks/chat-summary.mjs`, run by the Stop and PreCompact checkpoint. It writes one file per chat, `.anchor/sessions/<date>-<slug>-<id8>.md`, whose first line is the chat's name. The name is the first line of the first real prompt, after removing injected tag blocks (`<system-reminder>`, `<browser_instruction>`, ...) and skipping system notices; a chat that starts from a compaction takes the summary's `Title:` line. Below it sit a CHAT LABEL, the first line of each prompt, commits, files edited, and the last reply. SessionStart lists the six newest names. The folder carries its own `.gitignore` (`*`), because prompts are private and the repo is public; git reports it ignored.
+  - Tested on the four newest transcripts (8 to 307 MB). All four were named from their real first prompt, including chats compacted 3 and 6 times, since the transcript keeps the full history. The transcript is streamed from a saved offset: the first run per chat took 7.5 to 32 s once, later runs 0.8 to 3 s (10.6 s on a chat being written at the same moment), against 2.8 s for the git commands the hook already ran.
+
+### Still open
+
+- **The real speed-up** is fewer chats open at once and fewer plugins per chat. Six chats × 262 plugins is what saturates the CPU. The 23 disables remove their hooks and processes but leave about 240 plugins, mostly skill-only, in every chat's context.
+- agentkeeper costs 1.2-1.4 s idle on every tool call before and after (local mode); claude-context-optimizer's prompt coach injects guessed file names that are often wrong. Both are kept for now.
 
 ### What it changed
 

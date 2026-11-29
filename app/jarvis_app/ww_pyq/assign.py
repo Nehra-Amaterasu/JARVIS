@@ -16,6 +16,10 @@ The subject rules, in order, each saying which one spoke (measured 28 Nov: rules
           word such as "Signals" turns up inside questions of other subjects
   model   only with use_model: the model chooses among his subject ids or "none" from the title and the first 600
           characters of the paper, and nothing else is sent
+A model pick is dropped (counted in dropped_by_code, wave EW14 W3) when the paper's title or file name holds a course code
+of a shape his own codes have (code_shapes: as many letters then as many digits) that is the code of none of his subjects
+or of a subject other than the one picked; a suggestion on file is checked by the same rule on every R-66 call and, with
+apply, removed (kept beside as subject_suggestion_dropped with the code that contradicted it).
 Two subjects matched by the same rule is no proposal. With apply, course and code and name are written as the subject
 (subject_source "rule", subject_rule naming the rule); a model pick only as subject_suggestion (with subject_suggestion_model)
 for him to press. A paper that has a subject is never touched: whatever set it, he chose or kept it.
@@ -133,56 +137,116 @@ def _opening(store: Store, paper: dict) -> str:
     return re.sub(r"\s+", " ", _first_text(store, paper["id"])).strip()[:OPENING]
 
 
+# ------------------------------------------------------------------ W3 a suggestion that names another course
+def code_shapes(subjects: dict[str, dict]) -> set[tuple[int, int]]:
+    """The shapes of his course codes, as (letters, digits): "ABC501" is (3, 3). Only a code written as letters then
+    digits gives a shape; a code-shaped token elsewhere is read only in one of these shapes, so "2023", "CIE2" or "unit5"
+    are not codes unless his own codes look like them."""
+    out = set()
+    for s in subjects.values():
+        m = re.fullmatch(r"([a-z]+)(\d+)", _norm(s.get("code")))
+        if m:
+            out.add((len(m.group(1)), len(m.group(2))))
+    return out
+
+
+def code_tokens(text: str, shapes: set[tuple[int, int]]) -> set[str]:
+    """Every code-shaped token in a title or file name, normalised ("ABC-501" and "abc 501" are "abc501"). A token is
+    bounded: no letter before its letters ("XABC501" is not ABC501) and no digit after its digits ("ABC5012")."""
+    low = str(text or "").lower()
+    out = set()
+    for n_letters, n_digits in shapes:
+        for m in re.finditer(rf"(?<![a-z])([a-z]{{{n_letters}}})[ _-]?(\d{{{n_digits}}})(?!\d)", low):
+            out.add(m.group(1) + m.group(2))
+    return out
+
+
+def code_conflict(paper: dict, suggested: str, subjects: dict[str, dict]) -> str:
+    """"" when the paper's title and file name name no course but the suggested subject's, else the first token that
+    names another (one of his other subjects, or a course of none of his subjects). Measured 28 Nov: 3 of the 27 model
+    suggestions on file put a first-year course under a fifth-semester subject, and each named its own code."""
+    shapes = code_shapes(subjects)
+    if not shapes:
+        return ""
+    owner = {_norm(s.get("code")): sid for sid, s in subjects.items() if _norm(s.get("code"))}
+    for tok in sorted(code_tokens(f"{paper.get('title') or ''} {paper.get('filename') or ''}", shapes)):
+        if owner.get(tok) != suggested:
+            return tok
+    return ""
+
+
 # ------------------------------------------------------------------ R-65
 def counts(store: Store, subjects: list[dict], manifest: Optional[dict], fault: str = "") -> dict:
+    """One read of the papers and one of the questions a call: it read each paper's file several times before (W5)."""
     names = {sid: str(s.get("name") or sid) for sid, s in _subject_ids(subjects).items()}
     every = store.list_papers()
+    by_pid: dict[str, list[dict]] = {}
+    for q in store.list_questions():
+        by_pid.setdefault(q["paper_id"], []).append(q)
     sols = [p for p in every if role_of(p) == "solution"]
     papers = [p for p in every if role_of(p) != "solution"]
+    # what counts as a question: every item of a paper, and of a solution sheet only the questions split out of it (R-86)
+    split = {p["id"]: [q for q in by_pid.get(p["id"], []) if q.get("origin") == "solution"] for p in sols}
+    counted = {p["id"]: by_pid.get(p["id"], []) for p in papers} | split
     by: dict[str, dict] = {}
     blank = {"papers": 0, "questions": 0, "pending": 0, "accepted": 0, "with_marks": 0, "tagged": 0, "sheet_ready_topics": 0}
-    for sid in names:
-        by[sid] = {"subject": sid, "name": names[sid], **blank}
-    for p in papers:
-        sid = str(p.get("subject") or "")
-        if not sid:
-            continue
-        row = by.setdefault(sid, {"subject": sid, "name": names.get(sid, sid), **blank})
-        row["papers"] += 1
-        for q in store.list_questions(paper_id=p["id"]):
+
+    def add(row: dict, qs: list[dict]) -> None:
+        for q in qs:
             row["questions"] += 1
             row["pending"] += q.get("status") == "pending"
             row["accepted"] += q.get("status") == "accepted"
             row["with_marks"] += q.get("marks") is not None
             row["tagged"] += q.get("unit") is not None and bool(str(q.get("topic") or "").strip())
-    for sid, row in by.items():
-        # a topic can stand on an evening sheet when it has 3 accepted questions with text and marks (next.MIN_QUESTIONS)
-        per = Counter((r["unit"], r["topic"]) for r in store.bank_for(sid) if r.get("unit") is not None and r.get("topic"))
-        row["sheet_ready_topics"] = sum(1 for n in per.values() if n >= pnext.MIN_QUESTIONS)
+
+    for sid in names:
+        by[sid] = {"subject": sid, "name": names[sid], **blank}
     total = {k: 0 for k in blank}
-    loose = [p for p in papers if not p.get("subject")]
-    for p in loose:
-        for q in store.list_questions(paper_id=p["id"]):
-            total["questions"] += 1
-            total["pending"] += q.get("status") == "pending"
-            total["accepted"] += q.get("status") == "accepted"
-            total["with_marks"] += q.get("marks") is not None
-            total["tagged"] += q.get("unit") is not None and bool(str(q.get("topic") or "").strip())
-    for row in by.values():
+    for p in every:
+        sid = str(p.get("subject") or "")
+        if not sid:
+            if role_of(p) != "solution" or split[p["id"]]:
+                add(total, counted[p["id"]])
+            continue
+        if role_of(p) == "solution" and not split[p["id"]]:
+            continue
+        row = by.setdefault(sid, {"subject": sid, "name": names.get(sid, sid), **blank})
+        row["papers"] += role_of(p) != "solution"          # a solution sheet is not a paper, even with questions split out
+        add(row, counted[p["id"]])
+    papers_of = {}
+    for p in every:
+        papers_of.setdefault(str(p.get("subject") or ""), []).append(p["id"])
+    for sid, row in by.items():
+        # a topic can stand on an evening sheet when it has 3 accepted questions with text and marks (next.MIN_QUESTIONS);
+        # the same rows store.bank_for gives, counted from the read above
+        per = Counter((q["unit"], q["topic"]) for pid in papers_of.get(sid, []) for q in by_pid.get(pid, [])
+                      if q.get("status") == "accepted" and str(q.get("text") or "").strip() and q.get("marks") is not None
+                      and q.get("unit") is not None and q.get("topic"))
+        row["sheet_ready_topics"] = sum(1 for n in per.values() if n >= pnext.MIN_QUESTIONS)
         for k in blank:
             total[k] += row[k] if k != "papers" else 0
     total["papers"] = len(papers)
+    loose = [p for p in papers if not p.get("subject")]
     banks = [p for p in papers if role_of(p) == "question_bank"]
-    kept = [q for p in papers for q in store.list_questions(paper_id=p["id"]) if q.get("status") != "rejected"]
+    kept = [q for qs in counted.values() for q in qs if q.get("status") != "rejected"]
+    from_sol = [q for qs in split.values() for q in qs]
     extra = {
-        "solutions": {"papers": len(sols), "items": sum(len(store.list_questions(paper_id=p["id"])) for p in sols),
+        "solutions": {"papers": len(sols),
+                      "items": sum(1 for p in sols for q in by_pid.get(p["id"], []) if q.get("origin") != "solution"),
                       "paired": sum(1 for p in sols if p.get("solution_of"))},
         "question_banks": len(banks),
         "not_questions": sum(1 for q in kept if q.get("not_question") is True),
         # questions of a bank that print no marks: accepted ones say "not printed", the rest are still pending
-        "marks_not_printed": sum(1 for p in banks for q in store.list_questions(paper_id=p["id"])
+        "marks_not_printed": sum(1 for p in banks for q in by_pid.get(p["id"], [])
                                  if q.get("marks") is None and q.get("status") != "rejected"),
-        "accepted_unmarked": sum(1 for q in kept if q.get("status") == "accepted" and q.get("marks_source") == NOT_PRINTED)}
+        "accepted_unmarked": sum(1 for q in kept if q.get("status") == "accepted" and q.get("marks_source") == NOT_PRINTED),
+        # questions split out of solution sheets (R-86), so the Prepare screen can say how many came this way
+        "from_solutions": len(from_sol),
+        "from_solutions_accepted": sum(1 for q in from_sol if q.get("status") == "accepted"),
+        # split before its sheet was paired with a paper on file: the same question may now stand twice. Nothing is
+        # deleted (R-86 no longer splits a paired sheet); the count lets a screen show the overlap
+        "split_and_paired": sum(len(split[p["id"]]) for p in sols
+                                if p.get("solution_of") and p["solution_of"] in {x["id"] for x in every})}
     if manifest is None:
         courses = {"mapped": None, "unmapped": None, "state": "fault" if fault else "waiting",
                    "reason": fault or "No Classroom sync on file."}
@@ -287,8 +351,23 @@ def propose(store: Store, subjects: list[dict], manifest: Optional[dict], *, app
                 item["reason"] = f"The {rule} of more than one subject is on it ({', '.join(hits)}); left for you."
                 rule = ""
         kept = str(p.get("subject_suggestion") or "")
+        stale = ""
+        tok = code_conflict(p, kept, subs) if kept else ""
+        if tok:
+            # a suggestion on file that the paper's own course code contradicts (W3): removed with apply, and the same
+            # model is not asked again, because it would be shown the same title and opening
+            stale, kept = kept, ""
+            tally["dropped_by_code"] += 1
+            item["dropped_by_code"] = {"subject": stale, "code": tok}
+            item["reason"] = f"The suggestion {stale} was dropped: the paper names the course {tok.upper()}, not {stale}'s."
+            if apply:
+                store.update_paper(p["id"], {"subject_suggestion": "", "subject_suggestion_model": "",
+                                             "subject_suggestion_dropped": stale, "subject_suggestion_dropped_code": tok})
+                item["written"] = "suggestion removed"
         if not sid and use_model and model.mode != "off" and kept in subs and p.get("subject_suggestion_model") == model.name:
             sid, rule = kept, "model"                    # this model was asked before: its pick is on file, not asked twice
+        elif stale and p.get("subject_suggestion_model") == model.name:
+            pass
         elif not sid and use_model and model.mode != "off" and asked < limit and subs:
             asked += 1
             ans = ask("subject_pick", {"title": str(p.get("title") or "")[:200], "opening": _opening(store, p),
@@ -302,7 +381,15 @@ def propose(store: Store, subjects: list[dict], manifest: Optional[dict], *, app
                 tally["model_dropped"] += 1
                 item["reason"] = "The model named a subject that is not one of yours; dropped."
             else:
-                sid, rule = ans["subject"], "model"
+                tok = code_conflict(p, ans["subject"], subs)
+                if tok:
+                    if not stale:                        # one paper counts once, however many picks were dropped
+                        tally["dropped_by_code"] += 1
+                    item["dropped_by_code"] = {"subject": ans["subject"], "code": tok}
+                    item["reason"] = (f"The model ({model.name}) suggested {ans['subject']}; dropped, because the paper names "
+                                      f"the course {tok.upper()}, not {ans['subject']}'s.")
+                else:
+                    sid, rule = ans["subject"], "model"
         if sid and rule:
             item.update(subject=sid, rule=rule)
             tally[rule] += 1
@@ -328,7 +415,7 @@ def propose(store: Store, subjects: list[dict], manifest: Optional[dict], *, app
             progress(1)
     proposed = {it["paper"]: it["subject"] for it in items if it["subject"] and it["rule"] in ("course", "code", "name")}
     return {"items": items, "counts": {k: tally.get(k, 0) for k in ("course", "code", "name", "model", "none", "has_subject",
-                                                                      "model_failed", "model_dropped")},
+                                                                      "model_failed", "model_dropped", "dropped_by_code")},
             "asked": asked, "courses": _course_rows(subs, manifest), "roles": roles,
             "role_counts": {r: sum(1 for x in roles if x["role"] == r) for r in ("question_bank", "solution")},
             "pairs": _pairs(store, proposed, apply), "stopped": stopped}

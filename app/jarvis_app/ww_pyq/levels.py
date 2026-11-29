@@ -46,7 +46,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Optional
 
-from .prep import HELD_ROLES, MAX_LIMIT, MAX_QUESTION_CHARS, MODEL_BATCH, Model, _one_line, _plural, ask, role_of
+from .prep import MAX_LIMIT, MAX_QUESTION_CHARS, MODEL_BATCH, Model, _one_line, _plural, ask, counts_as_question
 from .store import Store
 
 LEVELS = (1, 2, 3, 4, 5)
@@ -211,8 +211,9 @@ def _write(store: Store, picks: dict[str, int], source: str, model_name: str = "
 def _open(store: Store, sid: str) -> tuple[list[dict], dict]:
     papers = {p["id"]: p for p in store.list_papers(sid)}
     rows = [q for q in store.list_questions(subject=sid) if q.get("status") != "rejected"]
-    held = sum(1 for q in rows if role_of(papers.get(q["paper_id"])) in HELD_ROLES)
-    rows = [q for q in rows if role_of(papers.get(q["paper_id"])) not in HELD_ROLES and q.get("not_question") is not True]
+    # a question split out of a solution sheet (EW14 W4) is levelled; the sheet's own items still are not
+    held = sum(1 for q in rows if not counts_as_question(q, papers.get(q["paper_id"])))
+    rows = [q for q in rows if counts_as_question(q, papers.get(q["paper_id"])) and q.get("not_question") is not True]
     return rows, {"solution_items": held}
 
 

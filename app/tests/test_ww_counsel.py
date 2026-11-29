@@ -67,6 +67,17 @@ def test_the_provider_comes_from_the_environment_when_set():
     assert name == "ollama"
 
 
+def test_solution_split_keeps_only_parts_copied_from_the_item():
+    item = "Explain why a sampled signal aliases when the rate is too low. Sol: The copies of the spectrum overlap."
+    q, a = "Explain why a sampled signal aliases when the rate is too low.", "The copies of the spectrum overlap."
+    p = fake({"question": q, "answer": a})
+    r = c.counsel("solution_split", {"item": item}, p)
+    assert r["status"] == "ok" and (r["question"], r["answer"]) == (q, a) and item in p.calls[0][1]
+    r = c.counsel("solution_split", {"item": item}, fake({"question": "Explain aliasing in a sampled signal, with a sketch.", "answer": a}))
+    assert r["status"] == "ok" and r["question"] == "" and r["dropped"]            # a question it wrote itself: dropped
+    assert c.counsel("solution_split", {"item": item}, fake({"question": q}))["status"] == "unparsed"
+
+
 def test_long_inputs_are_cut_before_the_prompt():
     p = fake({"summary": ["a"], "questions": []})
     c.counsel("summarise", {"source": "x", "text": "y" * 50000}, p)

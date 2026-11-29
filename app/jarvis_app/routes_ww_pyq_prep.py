@@ -9,7 +9,8 @@
     POST   /api/mission/pyq/prep/accept            R-70 {subject} accepts only the questions safe to trust without his eye, when the policy is on
     POST   /api/mission/pyq/prep/unaccept          R-71 {subject} every question accepted by rule goes back to pending
     POST   /api/mission/pyq/prep/levels            R-75 {subject, apply?, use_model?, limit?} a level 1 to 5 on each question: rule first, then the model in batches of 20
-    POST   /api/mission/pyq/prep/run               R-72 {steps: [subjects|reread|tags|levels|accept], subjects?, use_model?} the steps in one background job
+    POST   /api/mission/pyq/prep/solutions         R-86 {paper?, subject?, apply?, use_model?, limit?} the question part of each solution-sheet item, split at its answer marker
+    POST   /api/mission/pyq/prep/run               R-72 {steps: [subjects|reread|solutions|tags|levels|accept], subjects?, use_model?} the steps in one background job
     GET    /api/mission/pyq/prep/run               R-73 {status, step, done, total, counts_before, counts_now, seconds, failures} of that job
     DELETE /api/mission/pyq/prep/run               R-74 stops it after the batch or paper in hand
 
@@ -21,9 +22,11 @@ one 400, a plan that is not up yet 503. Every answer is the {state, reason, sour
 
 The job (R-72): a model batch of 20 took 30 to 50 s and reading 89 papers again 510 s on his store (28 Nov), so a screen
 cannot wait on those steps. One run at a time, on a thread of its own (app.state.pyq_prep_job), the steps in the order
-subjects, reread, tags, levels, accept, each with apply on; 409 while it, the paper desk (app.state.pyq_ingest) or OCR
-(app.state.pyq_ocr) runs, and the steps that write (R-66, R-68 and R-75 with apply, R-67, R-70, R-71) are 409 while it runs.
-R-75 (wave EW13) answers `planned` when the model was asked for and is off or rules only is on: the rule part still runs.
+subjects, reread, solutions, tags, levels, accept, each with apply on; 409 while it, the paper desk (app.state.pyq_ingest) or
+OCR (app.state.pyq_ocr) runs, and the steps that write (R-66, R-68, R-75 and R-86 with apply, R-67, R-70, R-71) are 409
+while it runs; R-86 with use_model is 409 then too, because the run may be asking the model.
+R-75 (wave EW13) and R-86 (wave EW14) answer `planned` when the model was asked for and is off or rules only is on: the rule
+part still runs. When the provider is Claude, R-86 says that the items' text left this PC.
 A failed model batch is counted in `failures` and leaves its questions as they were; R-74 stops after the batch or the
 paper in hand, so no paper is half replaced.
 """
@@ -32,7 +35,7 @@ from __future__ import annotations
 from fastapi import Body, FastAPI, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from .ww_pyq import api, assign, levels, prep, settings
+from .ww_pyq import api, assign, levels, prep, settings, solutions
 from .ww_pyq import store as store_mod
 
 SOURCE = "your papers on file"
@@ -101,6 +104,8 @@ def register(app: FastAPI, svc, bus) -> None:
         sol = c.get("solutions") or {}
         if sol.get("papers"):
             s += f" {_plural(sol['papers'], 'solution sheet', 'solution sheets')} with {sol['items']} items {'is' if sol['papers'] == 1 else 'are'} counted apart."
+        if c.get("from_solutions"):
+            s += f" {_plural(c['from_solutions'], 'question was', 'questions were')} read out of solution sheets."
         if c.get("not_questions"):
             s += f" {_plural(c['not_questions'], 'item is', 'items are')} not a question."
         return s
@@ -144,6 +149,10 @@ def register(app: FastAPI, svc, bus) -> None:
             if use_model:
                 reason += (f"; the model suggests one for {k['model']}" if md.mode != "off" else "; the model is off")
             reason += f"; {k['none']} still without one."
+            if k["dropped_by_code"]:
+                reason += (f" {_plural(k['dropped_by_code'], 'suggestion was', 'suggestions were')} dropped because the paper "
+                           f"names the course code of another subject or of none of yours"
+                           + ("." if apply else "; nothing was written."))
             rc = r["role_counts"]
             if rc["question_bank"] or rc["solution"]:
                 reason += (f" By its title, {_plural(rc['question_bank'], 'paper is a question bank', 'papers are question banks')} "
@@ -214,6 +223,62 @@ def register(app: FastAPI, svc, bus) -> None:
                           subject=str(sub["id"]).lower(), **r)
         return await run_in_threadpool(api.guard, work)
 
+    # ------------------------------------------------------------------ R-86
+    @app.post("/api/mission/pyq/prep/solutions")
+    async def prep_solutions(body: dict = Body(default={})):
+        def work():
+            b = _keys(body, {"paper", "subject", "apply", "use_model", "limit"})
+            apply, use_model = _flag(b, "apply"), _flag(b, "use_model")
+            pid = b.get("paper")
+            if pid is not None and not isinstance(pid, str):
+                raise ValueError("Say which paper by its id.")
+            sid = str(subject_of(b["subject"])["id"]).lower() if b.get("subject") is not None else None
+            limit = b.get("limit", solutions.DEFAULT_LIMIT)
+            if limit is None:
+                raise ValueError(f"The limit is between 1 and {solutions.MAX_LIMIT}.")
+            if apply or use_model:
+                not_while_running()
+            st = _store()
+            md = model() if use_model else prep.OFF
+            r = solutions.split(st, paper=pid, subject=sid, apply=apply, use_model=use_model, model=md, limit=limit)
+            rows = r.pop("rows")
+            did = "Wrote" if apply else "Would write"
+            n = r["split_by_rule"] + r["split_by_model"]
+            reason = (f"{_plural(r['items'], 'item', 'items')} on {_plural(r['papers'], 'solution sheet', 'solution sheets')}: "
+                      f"{r['split_by_rule']} split by rule and {r['split_by_model']} by the model; "
+                      f"{did.lower()} {r['written'] if apply else n} as pending questions read out of a solution sheet.")
+            if r["no_marker"] or r["not_a_question"]:
+                reason += (f" {r['no_marker']} {'has' if r['no_marker'] == 1 else 'have'} no answer marker and "
+                           f"{r['not_a_question']} no question before it the rule can trust.")
+            if r["dropped"]:
+                reason += f" {_plural(r['dropped'], 'split of the model was', 'splits of the model were')} dropped: not in the item as written."
+            if r["too_long"]:
+                reason += f" {_plural(r['too_long'], 'item is', 'items are')} too long to send to the model."
+            if r["would_ask"]:
+                reason += (f" {r['would_ask']} would be sent to the model." if not apply
+                           else f" {r['would_ask']} {'is' if r['would_ask'] == 1 else 'are'} left for the next call (limit {limit}).")
+            if r["paired_skipped"]:
+                one = r["paired_skipped"] == 1
+                reason += (f" {_plural(r['paired_skipped'], 'solution sheet was', 'solution sheets were')} not split: "
+                           f"{'its' if one else 'their'} questions are already on the paper {'it answers' if one else 'they answer'}, "
+                           f"and {'its' if one else 'their'} answers wait for the key wave.")
+            if r["already_split"]:
+                reason += f" {_plural(r['already_split'], 'item was', 'items were')} split before and {'is' if r['already_split'] == 1 else 'are'} skipped."
+            state = "live" if r["papers"] else "waiting"
+            if not r["papers"]:
+                reason = "No solution sheet on file" + (" for this subject." if sid else ".")
+            if use_model and md.mode == "off":
+                state = "planned" if state == "live" else state
+                reason += (" The model part is planned: rules only is on." if settings.rules_only(st)
+                           else " The model part is planned: the model is off.")
+            if r["asked"] and md.mode == "claude":
+                reason += (f" The text of {_plural(r['asked'], 'item', 'items')} left this PC for Claude ({md.name}) and "
+                           "counts against your Claude usage.")
+            # `items` is the count of items the contract names, so the rows go under `rows`
+            return api.ok(state, reason, "rule on the answer markers" + (f", then {md.name}" if r["model_name"] else ""),
+                          subject=sid, paper=pid, rows=rows, **r)
+        return await run_in_threadpool(api.guard, work)
+
     # ------------------------------------------------------------------ R-69
     def policy_answer() -> dict:
         p = prep.policy(_store())
@@ -247,7 +312,8 @@ def register(app: FastAPI, svc, bus) -> None:
                               accepted=0, held={}, unmarked=0, counts=after, before=before)
             held = sum(r["held"].values())
             reason = (f"Accepted {_plural(r['accepted'], 'question', 'questions')} by rule; {held} left for your review. "
-                      + (f"{r['unmarked']} of them {'is' if r['unmarked'] == 1 else 'are'} from a question bank: marks not printed. "
+                      + (f"{r['unmarked']} of them {'is' if r['unmarked'] == 1 else 'are'} from a question bank or a solution "
+                         "sheet: marks not printed. "
                          if r["unmarked"] else "")
                       + counts_reason(after))
             return api.ok("live", reason, "rule: text layer, over 40 characters, subject, marks (a question bank prints "

@@ -26,6 +26,7 @@ Tasks (each with its own prompt file and output check):
   tag_topics      up to 20 of his questions and one subject's topic list -> a topic id or "none" each (R-68)
   level_pick      up to 20 of his questions -> a level 1 to 5 each (R-75)
   answer_check    his answer and a question's rubric points -> met or not per point, with his words quoted (R-83)
+  solution_split  one item of a solution sheet -> the question part and the answer part, both copied from it (R-86)
 """
 from __future__ import annotations
 
@@ -42,7 +43,8 @@ OLLAMA = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 TASKS = ("grade_explain", "quiz_from_text", "parse_day", "summarise", "question_drafts", "variant_descriptive", "rubric_points",
          "subject_pick", "tag_topics",
-         "level_pick", "answer_check")
+         "level_pick", "answer_check",
+         "solution_split")
 MAX_INPUT = 12000
 
 Provider = Callable[[str, str], str]      # (system, user) -> model text
@@ -332,8 +334,38 @@ def _check_level_pick(data: dict, fields: dict) -> Optional[dict]:
     return {"picks": out, "dropped": dropped}
 
 
+_SPLIT_MIN_QUESTION = 40        # ww_pyq/prep.MIN_TEXT: acceptance trusts nothing of 40 characters or fewer
+
+
+def _fold(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _check_solution_split(data: dict, fields: dict) -> Optional[dict]:
+    """{"question", "answer"} copied from the item, or None. Refused whole when it brings anything but the two parts (a
+    reason, marks, a topic) or a part that is not words. Not refused but dropped ({"question": "", "answer": "",
+    "dropped": why}) when either part is not found in the item letter for letter after spaces are folded (case counts), the
+    answer does not come after the question, or the question is 40 characters or fewer: so the model can only cut the
+    item, never write a question of its own (R-86). Both parts empty is its way of saying the item holds no question."""
+    if set(data) != {"question", "answer"} or not isinstance(data["question"], str) or not isinstance(data["answer"], str):
+        return None
+    q, a, item = _fold(data["question"]), _fold(data["answer"]), _fold(str(fields.get("item") or ""))
+    if not q and not a:
+        return {"question": "", "answer": "", "dropped": "none"}
+    qi = item.find(q) if q else -1
+    if qi < 0:
+        return {"question": "", "answer": "", "dropped": "the question is not in the item as written"}
+    if not a or item.find(a, qi + len(q)) < 0:
+        return {"question": "", "answer": "", "dropped": "the answer is not after the question in the item"}
+    if len(q) <= _SPLIT_MIN_QUESTION:
+        return {"question": "", "answer": "", "dropped": f"the question is {_SPLIT_MIN_QUESTION} characters or fewer"}
+    return {"question": q, "answer": a}
+
+
 def check_output(task: str, data: dict, fields: dict) -> Optional[dict]:
     """The validated answer for a task, or None when the model's JSON has the wrong shape."""
+    if task == "solution_split":
+        return _check_solution_split(data, fields)
     if task == "answer_check":
         return _check_answer_check(data, fields)
     if task == "subject_pick":

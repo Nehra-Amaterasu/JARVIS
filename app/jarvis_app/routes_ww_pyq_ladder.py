@@ -24,7 +24,7 @@ from .routes_ww_pyq_ledger import read_paper_marks, read_sheets
 from .ww_pyq import api, ladder, ledger, tag
 from .ww_pyq import store as store_mod
 from .ww_pyq.next import MIN_ATTEMPTS
-from .ww_pyq.prep import HELD_ROLES, role_of
+from .ww_pyq.prep import counts_as_question
 
 SOURCE = "your accepted questions and the marks you typed"
 SOURCE_SETTINGS = "your settings"
@@ -46,7 +46,8 @@ def questions_by_topic(papers: list[dict], questions: list[dict]) -> dict:
     for q in questions:
         if q.get("status") != "accepted":
             continue
-        if role_of(by_id.get(q["paper_id"])) in HELD_ROLES or q.get("not_question") is True:
+        # a question split out of a solution sheet (EW14 W4) stands on the ladder; the sheet's own items do not
+        if not counts_as_question(q, by_id.get(q["paper_id"])) or q.get("not_question") is True:
             continue
         if q.get("unit") is None or not str(q.get("topic") or "").strip():
             continue

@@ -160,9 +160,6 @@ def test_the_evening_sheet_routes_read_each_question_file_at_most_once(env):
         assert most <= 1, f"{path}: one question file read {most} times in one call"
 
 
-@pytest.mark.xfail(strict=False, reason=(
-    "R-65 lives in ww_pyq/assign.py (owned by the W3/W4 builder): assign.counts reads one question file 3 times a "
-    "call (list_questions(paper_id) per paper in three loops), measured on this store of 90 papers on 28 Nov 2026"))
 def test_r65_prep_counts_reads_each_question_file_at_most_once(env):
     c, st, reads = env
     _, most = floor(c, reads, "/prep")

@@ -38,6 +38,7 @@ from starlette.concurrency import run_in_threadpool
 from . import routes_ww_pyq_ladder as ladder_routes
 from . import ww_generator
 from .ww_pyq import api, ladder, next as pnext, patterns, printset, tag, tonight
+from .ww_pyq.roles import counts_as_question
 from .ww_pyq import store as store_mod
 
 SOURCE = "your papers on file and your date sheet"
@@ -125,9 +126,11 @@ def register(app: FastAPI, svc, bus) -> None:
         # marks not printed (a question bank's, wave EW11). A solution's items and an item judged not a question never
         # stand: the counted order leaves them out already (patterns), and so does this. Rows already read: a build
         # reads the store once (wave EW14 W5).
-        sols = {p["id"] for p in papers if p.get("role") == "solution"}
+        # one filter for every counted view (roles.counts_as_question): a question split out of a solution sheet stands,
+        # the sheet's own items and notes do not
+        by_id = {p["id"]: p for p in papers}
         return {q["id"]: q for q in questions
-                if q.get("status") == "accepted" and tonight.can_stand(q) and q["paper_id"] not in sols
+                if q.get("status") == "accepted" and tonight.can_stand(q) and counts_as_question(q, by_id.get(q["paper_id"]))
                 and q.get("not_question") is not True
                 and (str(q.get("text") or "").strip() or (q.get("crop") or {}).get("png"))}
 

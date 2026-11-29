@@ -154,7 +154,7 @@ def test_every_route_is_in_the_docstring_and_no_other(env):
 
 
 def test_every_task_has_its_prompt_and_answer_check_is_last():
-    assert ww_counsel.TASKS[-1] == "answer_check"
+    assert "answer_check" in ww_counsel.TASKS            # solution_split (wave EW14) now comes after it
     system, user = ww_counsel.load_prompt("answer_check").split("\n---\n", 1)
     assert "letter for letter" in system and "{{answer}}" in user and "{{points}}" in user
 

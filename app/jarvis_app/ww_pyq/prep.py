@@ -23,7 +23,8 @@ a scratch copy of it the same day, the later section of the research file):
     question bank; nothing else is decided by rule, and a role on file is never replaced by it. A solution's items are
     answers: in two such files of his, 9 of 34 items read like questions. So they are never tagged, accepted, counted in
     the patterns (patterns._evidence), set on a sheet or counted in the ledger; "notes" (his own choice only) is held the
-    same way here.
+    same way here. Since wave EW14 (W4) a question split out of a sheet's item (origin "solution", ww_pyq/solutions.py,
+    R-86) is a question like any other: counts_as_question is the one test, and acceptance judges it as a question bank's.
   * A question bank gives its unit: his banks are titled "<code>_Unit_4_Question_Bank" or "UNIT3-QUESTION BANK_<code>",
     so the unit number in the title is written to its questions (`unit`, tag_source "rule", unit_source "title") and the
     rule tagger and the model choose a topic among that unit's topics only. A title naming two units gives none.
@@ -63,6 +64,7 @@ from typing import Any, Callable, NamedTuple, Optional
 from .. import ww_counsel
 from . import api, ingest, settings, tag
 from .blueprint import write_json_atomic
+from .roles import HELD_ROLES, ROLES, counts_as_question, role_of  # noqa: F401  (re-exported: old imports keep working)
 from .store import NOT_PRINTED, Store
 
 MODEL_BATCH = 20
@@ -75,11 +77,11 @@ MAX_QUESTION_CHARS = 500                         # 20 questions of 500 character
 POLICY_FILE = "prep.json"
 BACKUP_DIR = "reread-backup"
 SCRATCH_DIR = "reread"
-ROLES = ("paper", "question_bank", "solution", "notes")
-HELD_ROLES = ("solution", "notes")              # their items are not questions he was set
 SHORT_ITEM = 25                                  # under this, an item is a heading or a stub ("Q1", "Section B", "OR")
 LONG_ITEM = 300                                  # over this with no asking, an answer paragraph
-STEPS = ("subjects", "reread", "tags", "levels", "accept")     # levels (EW13, ww_pyq/levels.py) after tags, before accept
+# levels (EW13, ww_pyq/levels.py) after tags, before accept; solutions (EW14 W4, ww_pyq/solutions.py) after reread,
+# because a sheet read again has new items to split, and before tags, so the split questions are tagged in the same run
+STEPS = ("subjects", "reread", "solutions", "tags", "levels", "accept")
 MAX_JOB_SUBJECTS = 50
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 # a verb of asking, as a word start: "stat" also meets "statement", which only ever makes the rule say "question" and
@@ -159,11 +161,7 @@ def ask(task: str, fields: dict, model: Model) -> Optional[dict]:
 
 
 # ------------------------------------------------------------------ what a paper is, and what an item is
-def role_of(paper: Optional[dict]) -> str:
-    """The paper's role; one with none on file is a paper."""
-    r = (paper or {}).get("role")
-    return r if r in ROLES else "paper"
-
+# role_of and counts_as_question live in roles.py (imported above), so patterns.py can use them without this module
 
 def role_by_rule(*texts: Any) -> str:
     """"solution" or "question_bank" from the words of the title and the file name, else "" (no rule spoke)."""
@@ -441,8 +439,8 @@ def tag_subject(store: Store, subject: dict, *, apply: bool, use_model: bool, li
         return {**out, "state": "waiting", "reason": "This subject has no syllabus topics yet."}
     papers = {p["id"]: p for p in store.list_papers(sid)}
     rows = [q for q in store.list_questions(subject=sid) if q.get("status") != "rejected"]
-    out["solution_items"] = sum(1 for q in rows if role_of(papers.get(q["paper_id"])) in HELD_ROLES)
-    rows = [q for q in rows if role_of(papers.get(q["paper_id"])) not in HELD_ROLES and q.get("not_question") is not True]
+    out["solution_items"] = sum(1 for q in rows if not counts_as_question(q, papers.get(q["paper_id"])))
+    rows = [q for q in rows if counts_as_question(q, papers.get(q["paper_id"])) and q.get("not_question") is not True]
     out["held_by_hand"] = sum(1 for q in rows if q.get("tag_source") == "hand")
     open_ = [q for q in rows if not _done(q)]
     out["no_text"] = sum(1 for q in open_ if not str(q.get("text") or "").strip())
@@ -572,11 +570,15 @@ def why_not_trusted(q: dict, paper: dict) -> str:
     if q.get("status") != "pending":
         return "not pending"
     role = role_of(paper)
-    if role == "solution":
+    # a question split out of a solution sheet (EW14 W4) is judged as a question bank's is: the sheet prints marks beside
+    # few of its items, so marks may be absent and are then "not printed"; a plain item of the sheet is still refused
+    split = role == "solution" and q.get("origin") == "solution"
+    if role == "solution" and not split:
         return "a solution sheet"
     if role == "notes":
         return "notes, not a paper"
-    if paper.get("method") not in TEXT_METHODS or q.get("kind", "question") != "question" or q.get("origin", "paper") != "paper":
+    if (paper.get("method") not in TEXT_METHODS or q.get("kind", "question") != "question"
+            or q.get("origin", "paper") != ("solution" if split else "paper")):
         return "not from a text layer"
     if q.get("text_status") != "verified" or q.get("ocr_confidence") is not None:
         return "not from a text layer"                # OCR text stays "unverified"; a picture-only question has "none"
@@ -586,7 +588,7 @@ def why_not_trusted(q: dict, paper: dict) -> str:
         return "not a question"
     if not paper.get("subject"):
         return "no subject"
-    if q.get("marks") is None and role != "question_bank":
+    if q.get("marks") is None and role != "question_bank" and not split:
         return "no marks"
     if q.get("unit") is None or not str(q.get("topic") or "").strip():
         return "no unit and topic"
@@ -628,7 +630,7 @@ def unaccept(store: Store, sid: str) -> dict:
 
 # ------------------------------------------------------------------ R-72 to R-74 the job
 def check_steps(steps: Any) -> list[str]:
-    """The steps asked for, in the one order they run (subjects, reread, tags, levels, accept)."""
+    """The steps asked for, in the one order they run (subjects, reread, solutions, tags, levels, accept)."""
     if not isinstance(steps, list) or not steps or not all(isinstance(s, str) for s in steps):
         raise ValueError(f"Give the steps as a list of {', '.join(STEPS)}.")
     bad = [s for s in steps if s not in STEPS]
@@ -790,6 +792,38 @@ class PrepJob:
         if failed:
             self._note(f"{_plural(failed, 'paper', 'papers')} could not be read again.", failed)
         self._result("reread", {"papers": len(ids), "changed": changed, "failed": failed})
+        return cut
+
+    def _step_solutions(self, ctx: dict) -> bool:
+        """R-86 with apply on every solution sheet of the run's subjects (every sheet when he named none); the model only
+        when the run has use_model (ctx["model"] is OFF otherwise), and then without the route's limit."""
+        from . import solutions                            # solutions imports this module; the import waits for the step
+        st, md = ctx["store"], ctx["model"]
+        subs = [None] if ctx["every_paper"] else [str(s["id"]).lower() for s in ctx["subjects"]]
+        mine = set(subs)
+        every = st.list_papers()
+        on_file = {p["id"] for p in every}
+        # a sheet paired with a paper on file is not split (solutions.py), so its items are not in the total either
+        sheets = {p["id"] for p in every if role_of(p) == "solution" and (None in mine or p.get("subject") in mine)
+                  and not (p.get("solution_of") and p["solution_of"] in on_file)}
+        self._set(unit="items", total=sum(1 for q in st.list_questions() if q["paper_id"] in sheets
+                                          and q.get("origin") != solutions.ORIGIN))
+        res, cut = {}, False
+        keys = ("items", "split_by_rule", "split_by_model", "no_marker", "dropped", "too_long", "model_failed", "written")
+        for sid in subs:
+            if self._stop.is_set():
+                cut = True
+                break
+            r = solutions.split(st, subject=sid, apply=True, use_model=md.mode != "off", model=md, limit=None,
+                                stop=self._stop.is_set, progress=self._tick)
+            if r["model_failed"]:
+                self._note(f"The model did not answer for {_plural(r['model_failed'], 'item', 'items')} of solution sheets.",
+                           r["model_failed"])
+            res[sid or "all"] = {k: r[k] for k in keys}
+            if r["stopped"]:
+                cut = True
+                break
+        self._result("solutions", res)
         return cut
 
     def _step_tags(self, ctx: dict) -> bool:

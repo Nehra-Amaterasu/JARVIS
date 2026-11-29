@@ -20,7 +20,12 @@ export interface NodeDef {
   prereq: string | null
   /** Evidence weight the node needs (unlock rule, 20.8.4): a seed 1, a skill 2, a capstone 3. */
   need: number
+  /** Skills elsewhere this one also uses (authored `links`, from this node). They never gate the unlock rule. */
+  links: string[]
 }
+
+/** One authored link: `from` needs `to`, with the reason in plain words. */
+export interface LinkDef { from: string; to: string; why: string }
 
 export interface BranchDef {
   id: string
@@ -38,6 +43,8 @@ export interface TreeDef {
   branches: BranchDef[]
   nodes: NodeDef[]
   byId: ReadonlyMap<string, NodeDef>
+  /** The links authored in this tree's file (their `to` may be in another tree). */
+  links: LinkDef[]
 }
 
 /** What the Grove needs of one tree. `evidenced` is null while the ledger is not LIVE or SIMULATED: no number without a state. */
@@ -63,14 +70,20 @@ export function buildTree(src: TreeSrc): TreeDef {
     const bid = `${src.id}/${slug(br.name)}`
     const list: NodeDef[] = br.nodes.map((name, i) => {
       const tier = tierOf(i, br.nodes.length)
-      return { id: `${bid}/${slug(name)}`, tree: src.id, b, branch: br.name, i, tier, name, prereq: null, need: NEED[tier] }
+      return { id: `${bid}/${slug(name)}`, tree: src.id, b, branch: br.name, i, tier, name, prereq: null, need: NEED[tier], links: [] }
     })
     list.forEach((n, i) => { n.prereq = i === 0 ? null : list[i - 1].id })
     nodes.push(...list)
     return { id: bid, name: br.name, reserved: !!br.reserved, nodes: list }
   })
-  return { id: src.id, name: src.name, about: src.about, refreshDays: src.refreshDays, branches, nodes, byId: new Map(nodes.map((n) => [n.id, n])) }
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const links = (src.links ?? []).map((l) => ({ from: l.from, to: l.to, why: l.why }))
+  for (const l of links) byId.get(l.from)?.links.push(l.to)
+  return { id: src.id, name: src.name, about: src.about, refreshDays: src.refreshDays, branches, nodes, byId, links }
 }
+
+/** Every authored link of every tree, in file order. */
+export const allLinks = (trees: TreeDef[]): LinkDef[] => trees.flatMap((t) => t.links)
 
 /** Every authored tree, in file order (01 to 10). A file that does not default-export a tree is skipped here and caught by the count test. */
 export function loadTrees(mods: Record<string, unknown> = import.meta.glob('./trees/*.tree.ts', { eager: true })): TreeDef[] {

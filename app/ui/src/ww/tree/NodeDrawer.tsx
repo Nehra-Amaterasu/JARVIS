@@ -8,7 +8,7 @@ import { Button, IconButton } from '../../shared/kit'
 import { LAMP_SPECS, showsNumber } from '../../shared/lamp'
 import { LampWord } from '../left/LampWord'
 import { KIND_WORD, type EvidenceKind, type EvidenceRecord, type LedgerReading, type NewEvidence, type Outcome } from './ports'
-import { STATE_MEANS, STATE_WORD, type Derived } from './ledger'
+import { STATE_WORD, type Derived, type NodeState } from './ledger'
 import type { NodeDef, TreeDef } from './model'
 import { NodeGlyph } from './SkillNode'
 
@@ -52,6 +52,23 @@ export interface NodeDrawerProps {
   onJump: (id: string) => void
   /** Take focus when a node opens (the overlay drawer does; the v3 tray does not, so the canvas keeps the keyboard and the arrows go on working). */
   takeFocus?: boolean
+  /** The authored links of this node: skills it also uses, and skills that use it (any tree), each with its reason. */
+  uses?: LinkRow[]
+  usedByLinks?: LinkRow[]
+}
+
+export interface LinkRow { id: string; name: string; where: string; state: NodeState | null; why: string }
+
+/** The state said in words a person uses (28 Nov review, item 5): untouched, locked and what unlocks it, in progress, mastered. */
+export function stateSentence(state: NodeState, prereq: string | null): string {
+  switch (state) {
+    case 'locked': return prereq ? `Locked. It opens when “${prereq}” holds evidence.` : 'Locked.'
+    case 'open': return 'Untouched. Open to start; nothing is recorded on it yet.'
+    case 'progress': return 'In progress. Some evidence, not yet enough to master it.'
+    case 'claimed': return 'Claimed. You marked it yourself; there is nothing to show for it yet.'
+    case 'evidenced': return 'Mastered. Enough evidence, including a hard record.'
+    case 'stale': return 'Mastered once. The newest hard record is old, so a refresher is due.'
+  }
 }
 
 function RecordRow({ r, writable, onRemove }: { r: EvidenceRecord; writable: boolean; onRemove: (id: string) => Promise<Outcome> }) {
@@ -72,7 +89,22 @@ function RecordRow({ r, writable, onRemove }: { r: EvidenceRecord; writable: boo
   )
 }
 
-export function NodeDrawer({ tree, node, derived, reading, writable, onAdd, onRemove, onClose, onJump, takeFocus = true }: NodeDrawerProps) {
+function LinkChips({ rows, onJump }: { rows: LinkRow[]; onJump: (id: string) => void }) {
+  return (
+    <ul className="nd-links">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <button type="button" className="nd-chip ww-tap" onClick={() => onJump(r.id)}>
+            {r.state && <span className="nd-chip-k">{STATE_WORD[r.state]}</span>}{r.name}<span className="nd-chip-where">{r.where}</span>
+          </button>
+          <p className="nd-why-link">{r.why}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function NodeDrawer({ tree, node, derived, reading, writable, onAdd, onRemove, onClose, onJump, takeFocus = true, uses = [], usedByLinks = [] }: NodeDrawerProps) {
   const d = derived.get(node.id)
   const state = d?.state ?? 'open'
   const root = useRef<HTMLElement>(null)
@@ -114,17 +146,20 @@ export function NodeDrawer({ tree, node, derived, reading, writable, onAdd, onRe
         <div className="nd-title">
           <h3 className="nd-name">{node.name}</h3>
           <p className="nd-sub">{TIER_WORD[node.tier][0].toUpperCase() + TIER_WORD[node.tier].slice(1)} in {node.branch}, {tree.name}</p>
-          <p className="nd-state"><b>{STATE_WORD[state]}</b> <span>{STATE_MEANS[state]}</span></p>
+          <p className="nd-state"><b>{STATE_WORD[state]}</b> <span>{stateSentence(state, prereq?.name ?? null)}</span></p>
         </div>
         <IconButton className="nd-close" label="Close the node (Esc)" size="sm" onClick={onClose}><X size={16} aria-hidden="true" /></IconButton>
       </header>
-      <p className="nd-what">A {TIER_WORD[node.tier]} of {node.branch}. {node.tier === 1 ? 'Start here.' : node.tier === 3 ? 'It closes the branch.' : 'It builds on the step before.'}</p>
+      <p className="nd-what">
+        {node.tier === 1 ? `The first step of ${node.branch}, in ${tree.name}. Start here.` : node.tier === 3 ? `The last step of ${node.branch}: it closes the branch.` : `A middle step of ${node.branch}: it builds on “${prereq?.name ?? 'the step before'}”.`}
+        {' '}{tree.about}
+      </p>
 
       <section className="nd-sec" aria-labelledby="nd-ev">
         <h4 id="nd-ev" className="nd-h">Evidence <LampWord state={reading.state} /></h4>
         {counted && d && d.records.length > 0
           ? <ul className="nd-recs">{d.records.map((r) => <RecordRow key={r.id} r={r} writable={writable} onRemove={onRemove} />)}</ul>
-          : <p className="nd-empty">{counted ? 'No record on this node yet.' : `${LAMP_SPECS[reading.state].label}: ${reading.reason}`}</p>}
+          : <p className="nd-empty">{counted ? 'No evidence yet.' : `No evidence yet. ${LAMP_SPECS[reading.state].label}: ${reading.reason}`}</p>}
         {adding ? (
           <div className="nd-add" role="group" aria-label="Add evidence">
             <div className="nd-kinds" role="group" aria-label="Kind of evidence">
@@ -150,7 +185,21 @@ export function NodeDrawer({ tree, node, derived, reading, writable, onAdd, onRe
         {prereq
           ? <button type="button" className="nd-chip ww-tap" onClick={() => onJump(prereq.id)}><span className="nd-chip-k">{STATE_WORD[derived.get(prereq.id)?.state ?? 'open']}</span>{prereq.name}</button>
           : <p className="nd-empty">Nothing: this is the first step of its branch.</p>}
+        {state === 'locked' && prereq && <p className="nd-empty">What unlocks it: “{prereq.name}” holding enough evidence, with at least one drill, logged session or certificate.</p>}
       </section>
+
+      {uses.length > 0 && (
+        <section className="nd-sec" aria-labelledby="nd-uses">
+          <h4 id="nd-uses" className="nd-h">Also uses</h4>
+          <LinkChips rows={uses} onJump={onJump} />
+        </section>
+      )}
+      {usedByLinks.length > 0 && (
+        <section className="nd-sec" aria-labelledby="nd-usedl">
+          <h4 id="nd-usedl" className="nd-h">Skills that use it</h4>
+          <LinkChips rows={usedByLinks} onJump={onJump} />
+        </section>
+      )}
 
       <section className="nd-sec nd-next" aria-labelledby="nd-next">
         <h4 id="nd-next" className="nd-h">Do next</h4>

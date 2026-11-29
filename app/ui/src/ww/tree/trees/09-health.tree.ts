@@ -1,4 +1,4 @@
-import { br, type TreeSrc } from './schema'
+import { br, ln, type TreeSrc } from './schema'
 
 const tree: TreeSrc = {
   id: 'health',
@@ -15,6 +15,11 @@ const tree: TreeSrc = {
     br('Safe lifting', 'Planning a lift | Lifting with a neutral back | Teaching it to someone'),
     br('Kitchen hygiene', 'Washing and storing | Cooking safely | A tidy kitchen routine'),
     br('Reading a nutrition label', 'Serving sizes | Comparing two products | A shopping list built from labels'),
+  ],
+  links: [
+    ln('health/safe-lifting/lifting-with-a-neutral-back', 'body/posture/strength-for-the-back', 'A neutral back under load needs the strength to hold it.'),
+    ln('health/reading-a-nutrition-label/serving-sizes', 'body/nutrition-basics/reading-a-label', 'Serving sizes are the first line of a label.'),
+    ln('health/eye-and-posture-breaks/stretching-at-the-desk', 'body/mobility/a-daily-routine', 'Desk stretches are a short mobility routine.'),
   ],
 }
 export default tree

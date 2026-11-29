@@ -1,4 +1,4 @@
-import { br, type TreeSrc } from './schema'
+import { br, ln, type TreeSrc } from './schema'
 
 // Spec 20.8.5 lists eleven names under "Languages (10)": German in four levels, English academic and speaking, Hindi writing,
 // listening, pronunciation, reading, vocabulary upkeep. Reading and vocabulary upkeep are one branch here so the tree holds ten.
@@ -18,6 +18,14 @@ const tree: TreeSrc = {
     br('Listening', 'Slow audio | Natural speed | A lecture with notes'),
     br('Pronunciation', 'Sounds and stress | Rhythm and linking | A recorded passage'),
     br('Reading and vocabulary upkeep', 'A daily page | Spaced review of words | A graded text, read through'),
+  ],
+  // the four German levels are one ladder (the CEFR levels are sequential), so each level's first step needs the last of the one before
+  links: [
+    ln('languages/german-a2/past-tense', 'languages/german-a1/a-short-self-introduction', 'A2 starts where A1 ends.'),
+    ln('languages/german-b1/subordinate-clauses', 'languages/german-a2/a-simple-message-and-a-phone-call', 'B1 starts where A2 ends.'),
+    ln('languages/german-b2/passive-and-subjunctive', 'languages/german-b1/a-two-minute-talk', 'B2 starts where B1 ends.'),
+    ln('languages/english-academic/paragraph-and-citation', 'academic/writing/structure-of-an-argument', 'A cited paragraph carries one step of an argument.'),
+    ln('languages/english-speaking/clear-pronunciation', 'languages/pronunciation/sounds-and-stress', 'Clear speech starts with the sounds and the stress.'),
   ],
 }
 export default tree

@@ -1,4 +1,4 @@
-import { br, type TreeSrc } from './schema'
+import { br, ln, type TreeSrc } from './schema'
 
 const tree: TreeSrc = {
   id: 'social',
@@ -17,6 +17,12 @@ const tree: TreeSrc = {
     br('Interviews', 'Telling your story | Answering a hard question | A full practice interview'),
     br('Boundaries', 'Noticing what you need | Saying no politely | Holding a boundary under pressure'),
     br('Social capstone', 'Pick a goal with a person | Practise it over a month | Write what changed', true),
+  ],
+  links: [
+    ln('social/giving-feedback/specific-and-kind', 'social/listening/repeating-it-back-accurately', 'Feedback is fair only when you heard what was said.'),
+    ln('social/conflict-repair/saying-what-happened', 'social/listening/letting-the-other-finish', 'Repair starts with letting the other finish.'),
+    ln('social/interviews/telling-your-story', 'influence/storytelling/a-true-story-with-a-point', 'An interview story is a true story with a point.'),
+    ln('social/public-speaking/a-talk-with-questions', 'languages/english-speaking/a-question-and-answer-round', 'The questions after a talk are a question-and-answer round.'),
   ],
 }
 export default tree

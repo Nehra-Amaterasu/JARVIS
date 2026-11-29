@@ -20,7 +20,20 @@ export interface TreeSrc {
   /** Days after which the newest hard record makes a node STALE (language 60, body 30, the rest 90: proposals of 20.8.4). */
   refreshDays: number
   branches: BranchSrc[]
+  /** Skills that truly need a skill elsewhere (another branch, or another tree): drawn as a quieter edge than the prerequisite chain.
+   *  Optional, and it never gates the unlock rule (only the chain does); tree.count.test.ts checks every id exists and none links to itself. */
+  links?: LinkSrc[]
 }
+
+/** `from` needs `to`. Both are full node ids (`<tree>/<branch slug>/<node slug>`); `why` is the one plain reason, shown in the drawer. */
+export interface LinkSrc {
+  from: string
+  to: string
+  why: string
+}
+
+/** `ln('academic/statistics/estimation-and-intervals', 'academic/probability/limit-theorems', 'An interval leans on the central limit theorem.')` */
+export const ln = (from: string, to: string, why: string): LinkSrc => ({ from, to, why })
 
 /** `br('Calculus', 'Limits | Derivatives | Integrals')`. */
 export const br = (name: string, nodes: string, reserved = false): BranchSrc => ({

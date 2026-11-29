@@ -1,4 +1,4 @@
-import { br, type TreeSrc } from './schema'
+import { br, ln, type TreeSrc } from './schema'
 
 const tree: TreeSrc = {
   id: 'craft',
@@ -18,6 +18,12 @@ const tree: TreeSrc = {
     br('Notebook systems', 'One notebook, one purpose | Weekly review | A system kept for a month'),
     br('Presentation', 'One idea per slide | Visuals that carry it | A talk given'),
     br('Craft capstone', 'Choose a piece | Make it in stages | Show it and note what you learned', true),
+  ],
+  links: [
+    ln('craft/presentation/visuals-that-carry-it', 'craft/typography/spacing-and-hierarchy', 'A slide reads by its hierarchy.'),
+    ln('craft/video-editing/sound-under-picture', 'craft/audio/cutting-and-levelling', 'Sound under picture is cut and levelled audio.'),
+    ln('craft/soldering/a-working-board', 'engineering/electronics/a-powered-tested-circuit', 'A working board is a tested circuit.'),
+    ln('craft/photography/editing-a-picture', 'craft/sketching/light-and-shade', 'Editing a picture is judging its light and shade.'),
   ],
 }
 export default tree

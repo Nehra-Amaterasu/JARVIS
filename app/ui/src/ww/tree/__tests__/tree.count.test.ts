@@ -2,7 +2,7 @@
 // or a branch that shrinks below three nodes fails here and not in the owner's hands. (T01 replaces "the arithmetic is not
 // machine-checked" in the spec: ten lists sum to 108, plus five reserved capstone branches.)
 import { describe, expect, it } from 'vitest'
-import { TREES, loadTrees, slug } from '../model'
+import { TREES, allLinks, loadTrees, slug } from '../model'
 
 const EXPECTED: Record<string, number> = {
   academic: 14, engineering: 12, languages: 10, body: 13, social: 11, influence: 9, money: 10, craft: 12, health: 9, career: 13,
@@ -41,9 +41,31 @@ describe('the ten trees of spec 20.8.5', () => {
     expect(loadTrees({ './trees/x.tree.ts': {}, './trees/y.tree.ts': { default: { id: 'y', name: 'Y', about: '', refreshDays: 90, branches: [{ name: 'A', nodes: ['a', 'b', 'c'] }] } } }).map((t) => t.id)).toEqual(['y'])
   })
   it('the wording keeps the standing truth rules: no medical claim, no result claim, no person named', () => {
-    const text = trees.flatMap((t) => [t.name, t.about, ...t.branches.flatMap((b) => [b.name, ...b.nodes.map((n) => n.name)])]).join('\n').toLowerCase()
+    const text = trees.flatMap((t) => [t.name, t.about, ...t.links.map((l) => l.why), ...t.branches.flatMap((b) => [b.name, ...b.nodes.map((n) => n.name)])]).join('\n').toLowerCase()
     for (const w of ['cure', 'therapy', 'disorder', 'guarantee', 'streak', 'leaderboard']) expect(text, w).not.toContain(w)
     expect(trees.find((t) => t.id === 'health')!.about).toMatch(/Nothing here diagnoses or treats/)
+  })
+  it('links between skills: every id exists, none links to itself or to its own chain prerequisite, none is written twice, each says why', () => {
+    const ids = new Map(trees.flatMap((t) => t.nodes.map((n) => [n.id, n] as const)))
+    const links = allLinks(trees)
+    expect(links.length, 'a modest set of real links').toBeGreaterThanOrEqual(30)
+    expect(links.length).toBeLessThanOrEqual(80)
+    const seen = new Set<string>()
+    for (const l of links) {
+      expect(ids.has(l.from), `link from ${l.from}`).toBe(true)
+      expect(ids.has(l.to), `link to ${l.to}`).toBe(true)
+      expect(l.from, 'self link').not.toBe(l.to)
+      expect(ids.get(l.from)!.prereq, `${l.from} already needs ${l.to} through its chain`).not.toBe(l.to)
+      expect(seen.has(`${l.from}>${l.to}`), `duplicate ${l.from} > ${l.to}`).toBe(false)
+      seen.add(`${l.from}>${l.to}`)
+      expect(l.why.trim().length, `why of ${l.from}`).toBeGreaterThan(10)
+    }
+    // the links reach across branches, and across trees, which the chain alone never did
+    expect(links.some((l) => l.from.split('/')[0] !== l.to.split('/')[0])).toBe(true)
+    expect(links.every((l) => l.from.split('/').slice(0, 2).join('/') !== l.to.split('/').slice(0, 2).join('/'))).toBe(true)
+    // the node knows what it uses
+    const first = links[0]
+    expect(ids.get(first.from)!.links).toContain(first.to)
   })
   it('slug is stable', () => {
     expect(slug('Krav Maga basics')).toBe('krav-maga-basics')

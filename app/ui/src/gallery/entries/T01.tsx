@@ -19,11 +19,11 @@ const node = (state: StateId) => (State
 const entries: GalleryEntryX[] = [
   {
     id: 'T01',
-    title: 'Tree: Grove, one tree, node drawer',
+    title: 'Tree: one graph, the wheel and the tree, node tray',
     group: 'section',
     merged,
-    also: ['GroveRing', 'SkillNode', 'TraceEdge', 'BranchSpine', 'EvidenceLedger', 'NodeDrawer', 'TreeStage'],
-    note: 'Tree / Tree under shell v2. Scale 1, the Grove: ten seeds in a ring round one readout, dashed until evidence is counted, with the Next up plate and the last three records. Scale 2, one tree: branches as rows on circuit traces, level of detail by zoom, one tab stop with arrow-key roving, a growth spine that fills per node and falls when a record is deleted. Scale 3, the drawer: Evidence, Needs, Do next, Used by. Six node states told apart by shape and glyph; a self-mark draws CLAIMED, never EVIDENCED. The null adapter shows every node OPEN or LOCKED and the ledger WAITING with its reason. Every row is invented and stamped SIMULATED; the fixture clock is Wednesday 18 November 2026.',
+    also: ['GraphStage', 'SkillNode', 'BranchSpine', 'EvidenceLedger', 'NodeDrawer', 'Drawers'],
+    note: 'Tree / Tree under shell v2, rebuilt 29 Nov as one graph. Scale 1, the grove: all ten trees on one canvas, in the WHEEL (trees as sectors, depth as radius, branch names on the rim) or the TREE view (a left-to-right hierarchy), with the authored links between skills as a quieter dotted edge. Scale 2, one tree: the same graph cut to that tree, with its growth spine. Scale 3, the node tray: any node opens, a locked one too, and says its state in words, what unlocks it, what it also uses and what uses it. Names stay 12 px at every zoom, never overlap, and the selected one always shows; a click moves nothing. His own skills are kept on this device only and show only the entries he logs. Six node states told apart by shape and glyph; a self-mark draws CLAIMED, never EVIDENCED. Every row is invented and stamped SIMULATED; the fixture clock is Wednesday 18 November 2026.',
     states: [
       { label: 'the Grove, simulated rows', node: node('grove') },
       { label: 'the Grove, no evidence store (waiting)', node: node('waiting') },

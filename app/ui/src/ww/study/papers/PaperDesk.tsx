@@ -10,6 +10,7 @@ import { lookV3Enabled, Zones } from '../../../shell/v3'
 import { pyqClient } from '../adapters/pyq.register'
 import type { PyqClient } from '../adapters/types'
 import { prepClient, type PrepClient } from '../adapters/pyqPrep'
+import { heldClient, type HeldClient } from '../adapters/pyqHeld'
 import { STUDY_PORT, type GainItem, type IngestRoute, type PaperRole, type PaperRow, type QueuedFile, type QuestionRow, type RouteId, type StudyPort, type Topic, type TraceEvent } from '../ports'
 import { PrepFace } from '../prep/PrepFace'
 import { ReviewDesk } from '../review/ReviewDesk'
@@ -101,6 +102,8 @@ export interface PaperDeskProps {
   prep?: PrepClient
   /** The face the desk opens on (the gallery and the tests). */
   startFace?: Face
+  /** What acceptance by rule holds back (R-06 `held_counts`). Default: the engine's, unless the desk was handed its data. */
+  heldBack?: HeldClient
 }
 
 type Face = 'desk' | 'prep' | 'classic'
@@ -116,7 +119,10 @@ const held = (p: PaperRow) => p.role === 'solution' || p.role === 'notes'
 export const EMPTY_NONE = 'No paper on file. Drop one here, or pull them from Classroom in Library.'
 export const EMPTY_UNREADY = 'Nothing is ready for the study screens yet. Open Prepare.'
 
-export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, classic = true, trayOpen, reviewOpen, onIngested, prep = prepClient, startFace = 'desk' }: PaperDeskProps) {
+export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, classic = true, trayOpen, reviewOpen, onIngested, prep = prepClient, startFace = 'desk', heldBack }: PaperDeskProps) {
+  // the engine's totals of what the rule holds back (V13). A desk handed its data (the gallery, a test) has no engine behind it,
+  // so it asks none unless a test hands one in.
+  const heldSource = heldBack ?? (data ? undefined : heldClient)
   const [loaded, setLoaded] = useState<DeskData | null>(data ?? null)
   const [face, setFace] = useState<Face>(startFace)
   const [sel, setSel] = useState<string | null>(null)
@@ -223,7 +229,8 @@ export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, cl
             reason={d.reason}
             paperLabel={reviewPaper?.label}
             startId={reviewing.startId}
-            onDecide={(dec) => void port.decide(dec)}
+            onDecide={(dec) => port.decide(dec)}
+            heldTotals={heldSource ? (signal) => heldSource.totals(reviewQs.length ? reviewPaper?.id : undefined, signal) : undefined}
             onClose={closeReview}
           />
         </div>

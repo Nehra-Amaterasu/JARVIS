@@ -22,6 +22,8 @@ export interface EQuestion {
   ocr_confidence?: number | null; origin?: string
   /** Wave EW11 (board request 23): marks null with marks_source "not printed"; not_question with who judged it; the model behind a tag; who accepted. */
   marks_source?: string; not_question?: boolean; not_question_source?: string; not_question_model?: string; tag_model?: string; accepted_by?: string; status_by?: string
+  /** Wave EW14 W2: "" the rule would take it, a reason it will not, null once decided; absent from an older engine. */
+  held?: string | null
 }
 export interface ETrace { t?: number; page?: number | null; kind?: string; text?: string }
 export interface EJobFile { file?: string; status?: string; paper_id?: string; pages?: number; questions?: number; method?: string; note?: string }
@@ -127,6 +129,8 @@ export function questionRow(q: EQuestion, paper: EPaper | undefined, img?: strin
     ...(str(q.tag_source) === 'model' && str(q.tag_model) ? { tagModel: str(q.tag_model) } : {}),
     // accepted by rule and not since by his hand (prep.unaccept reads the same two fields)
     ...(str(q.status) === 'accepted' && str(q.accepted_by) === 'rule' && str(q.status_by) !== 'hand' ? { acceptedBy: 'rule' } : {}),
+    // what the rule held back, word for word; an older engine sends no key, and then the row carries none (the desk behaves as before)
+    ...(typeof q.held === 'string' || q.held === null ? { held: q.held } : {}),
   }
 }
 

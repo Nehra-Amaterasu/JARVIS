@@ -111,6 +111,9 @@ export interface QuestionRow {
   tagModel?: string
   /** "rule" when R-70 accepted it by rule, not he. */
   acceptedBy?: string
+  /** Wave EW14 W2 (R-06): "" when acceptance by rule would take this pending question, else the first reason it will not, in the
+   *  engine's words; null for an accepted or rejected one. Absent when the engine is older and sent no `held`. */
+  held?: string | null
 }
 
 export interface RubricPoint {

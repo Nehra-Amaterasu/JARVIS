@@ -2,6 +2,29 @@
 
 The running research file of the engine lane (the Python side of Well Wisher). Newest section on top. The plan it serves is `docs/design/well-wisher-engine-plan.md`; the screens are the UI lane's (`docs/research/product-design-overhaul.md`).
 
+## 2026-11-29: questions out of solution sheets on the real store, and why it gave little
+
+**Question.** Wave EW14 reads questions out of solution sheets so a subject with only solution sheets can be practised. What does it give on the real store?
+
+**Run.** Rule only (no model), a backup of the papers file and every question file first. 16 solution sheets hold 135 items; 12 of the sheets have no subject.
+
+| What | Number |
+| --- | --- |
+| Items with an answer marker the rule trusts | 19 of 135 |
+| Items with no answer marker at all | 107 |
+| Items whose part before the marker is not a question | 9 |
+| Sheets not split because their paper is on file | 1 |
+| Questions written (pending, read out of a solution sheet) | 19: 4 in the subject that had none, 4 in another, 11 on sheets without a subject |
+| Of them accepted by rule | 0: every marker stood inside a line, not at the start of one, so each waits for his eye |
+| Levels set by rule in the two subjects with questions | 23 of 50 and 88 of 103 |
+| Store after | 908 questions, 137 accepted, 153 with a topic |
+
+**Reading.** The sheets on file do not write "Ans" or "Solution" before each answer: 107 of 135 items carry no marker, so the rule has nothing to cut at. The model path would be asked about 116 items, one call each, and every split it makes waits for his eye by design. For the subject with only solution sheets this wave gives 4 pending questions, not a practice set.
+
+**Not verified.** Whether the 107 unmarked items are question-and-answer run together or answers alone was not read. The 19 splits were not read by eye.
+
+**What it changes.** Solution sheets are not the way to fill the seven subjects. In order of yield: his one press on the 27 subject suggestions (8 and 7 of them in two exam subjects) and the course mapping; then drafts from his notes; then papers fetched by subject. The split stays for sheets that do use markers.
+
 ## 2026-11-28 (night): the pipeline on the real store, on the owner's go, and what it left undone
 
 **Question.** After the run on a copy, what does the same pipeline do to the real store, and is the loop usable on it?

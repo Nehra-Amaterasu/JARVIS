@@ -55,6 +55,19 @@ KEY_RE = re.compile(r"^[@A-Za-z0-9_.:\-]{1,120}$")
 # few ms; the browser suite hit it when the UI mirrored two keys on load. 8 tries with a growing
 # wait (20 ms to 160 ms, 720 ms in all) is the figure ww_intake/store.py already runs on.
 _REPLACE_TRIES = 8
+# On a loaded PC those 720 ms were not enough: the full suite of 29 Nov 2026 ran 41 min instead of 14 and the
+# concurrency test met WinError 5 past the last try. The wait is now a budget of time, not a count: up to 5 s,
+# each pause capped at 100 ms, so a short block still costs 20 ms and a long one no longer loses the write.
+_REPLACE_BUDGET_S = 5.0
+
+
+def _blocked_waits():
+    """Pauses for a blocked replace or read: 20, 40, 60, 80, then 100 ms each until the budget is spent."""
+    end = time.monotonic() + _REPLACE_BUDGET_S
+    i = 0
+    while time.monotonic() < end:
+        i += 1
+        yield min(0.02 * i, 0.1)
 # One lock per folder, not per instance: the server and the sandbox seed each build a KVStore on
 # the same folder, and a lock held by one instance never stopped the other.
 _ROOT_LOCKS: dict[str, threading.Lock] = {}
@@ -88,16 +101,17 @@ class KVStore:
 
     def get(self, key: str) -> Optional[str]:
         path = self._file(key)
-        for i in range(_REPLACE_TRIES):
+        waits = _blocked_waits()
+        while True:
             try:
                 return json.loads(path.read_text(encoding="utf-8"))["value"]
             except FileNotFoundError:
                 return None
             except PermissionError:             # a replace of this file is in flight
-                if i == _REPLACE_TRIES - 1:
+                pause = next(waits, None)
+                if pause is None:
                     raise
-                time.sleep(0.02 * (i + 1))
-        return None
+                time.sleep(pause)
 
     def set(self, key: str, value: str) -> None:
         if not isinstance(value, str):
@@ -111,14 +125,16 @@ class KVStore:
             tmp = path.with_name(f".{path.stem}.{uuid.uuid4().hex[:8]}.tmp")
             try:
                 tmp.write_text(json.dumps({"key": key, "value": value, "updated": time.time()}), encoding="utf-8")
-                for i in range(_REPLACE_TRIES):
+                waits = _blocked_waits()
+                while True:
                     try:
                         os.replace(tmp, path)   # atomic on NTFS: never a half-written save
                         return
                     except PermissionError:
-                        if i == _REPLACE_TRIES - 1:
+                        pause = next(waits, None)
+                        if pause is None:
                             raise
-                        time.sleep(0.02 * (i + 1))
+                        time.sleep(pause)
             finally:
                 tmp.unlink(missing_ok=True)
 

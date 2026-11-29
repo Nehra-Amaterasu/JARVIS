@@ -35,6 +35,8 @@ export interface CoreLive {
   vitals: Vitals | null
   now: number
   actions: CoreActions
+  /** The mic's gate threshold as the core last sent it with a `level` frame (same unit as `level`); null until one arrives. */
+  micThreshold: number | null
 }
 
 const NO_MEDIANS: Record<StageId, StageMedian> = { hear: { value: null, n: 0 }, write: { value: null, n: 0 }, think: { value: null, n: 0 }, say: { value: null, n: 0 } }
@@ -57,9 +59,17 @@ export function useCoreLive(): CoreLive {
 
   // ---- the bus: voice frames into the shared signal, stage timings into `live`
   const [live, setLive] = useState<Record<string, number>>({})
+  const [micThreshold, setMicThreshold] = useState<number | null>(null)
   useEffect(() => {
     const detach = attachVoiceFeed(voiceSignal, (handler) => coreBus.subscribe(handler))
     const off = coreBus.subscribe((ev) => {
+      // the mic frame's own gate threshold (core/jarvis.py SILENCE_THRESHOLD, sent with every `level`): kept as the last value
+      // the core sent, so the level row can mark where the voice must cross. It changes only when the core's setting does.
+      if (ev.kind === 'level' && typeof ev.threshold === 'number' && Number.isFinite(ev.threshold)) {
+        const thr = ev.threshold
+        setMicThreshold((p) => (p === thr ? p : thr))
+        return
+      }
       if (ev.kind !== 'timing' || typeof ev.stage !== 'string' || typeof ev.seconds !== 'number') return
       const stage = ev.stage
       const seconds = ev.seconds
@@ -127,5 +137,5 @@ export function useCoreLive(): CoreLive {
     }
   }, [refreshCore, toast])
 
-  return { core, coreView, turns, organs, stages, medians, last, signal: voiceSignal, vitals, now, actions }
+  return { core, coreView, turns, organs, stages, medians, last, signal: voiceSignal, vitals, now, actions, micThreshold }
 }

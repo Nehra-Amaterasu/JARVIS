@@ -270,7 +270,9 @@ async function openApp(page: Page, baseURL: string | undefined, size: { w: numbe
   const res = await fetch(baseURL!).catch(() => null)
   test.skip(!res || !res.ok, 'dist-e2e is not built; run `node scripts/build-e2e.mjs` first')
   await page.setViewportSize({ width: size.w, height: size.h })
-  await page.goto(`/#t=ww-e2e&shell=v2&look=v3${extra}`)
+  // palette=amber: this file holds the reset of 28 Nov (neutral chrome, the amber values); since package K the default palette is
+  // another one and e2e/palettes.spec.ts tests every palette
+  await page.goto(`/#t=ww-e2e&shell=v2&look=v3&palette=amber${extra}`)
   await expect(page.locator('.s3')).toBeVisible({ timeout: 15_000 })
   await page.evaluate((h) => { location.hash = h }, hash)
   await expect(page.locator('.s2-page')).toHaveAttribute('data-view', viewOf(hash))
@@ -319,7 +321,10 @@ test.describe('the chrome in the real app', () => {
     expect(h0).toBeGreaterThanOrEqual(55)
     expect(h0).toBeLessThanOrEqual(57)
     // make one tray body taller than its tray (a real scroll of real content: filler appended in the test only), then scroll it
-    const body = page.locator('.s3-tray .s3-body').first()
+    // the Day page's own tray: the page of the place before (Core) lingers for a moment, and its hidden tray body (0 px tall) was
+    // the first match, so the filler went into a body that unmounted (measured 28 Nov: scrollHeight 0, then the pad was gone)
+    const body = page.locator('.s2-page[data-view="today"] .s3-tray .s3-body').first()
+    await expect(body).toBeVisible()
     // the plate resets to full on a place change, in an effect that can land just after a very fast first scroll: scroll again
     // until the shell has seen it (a person's scroll is many events, never one). The filler is put in the tray body the locator finds
     // at each try, in the same call as the scroll (29 Nov: Today's trays mount after the view attribute is set, and the body that got

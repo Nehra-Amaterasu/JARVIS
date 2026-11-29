@@ -8,7 +8,7 @@ import { LOOK_KEY, resetLookForTests } from '../../../shell/look'
 import { VoiceSignal } from '../../voice'
 import { CoreFixture, pulse, useFixture } from '../fixtures'
 import { CoreTalkView } from '../CoreTalk'
-import { WAVE_MODE, orbLevel, orbLine, orbModeOf, wavePath, waveTarget } from '../orb'
+import { orbLevel, orbLine, orbModeOf, scalarUnit } from '../orb'
 import { coreViewOf } from '../model'
 
 const core = (over: Partial<CoreInfo>): CoreInfo => ({
@@ -37,16 +37,28 @@ describe('orbModeOf: the core says the mode', () => {
   })
 })
 
-describe('orbLevel and the waves: a height that follows sound only from a real frame', () => {
-  it('no frame: not measured, the plain words, and the wave target is the fixed loop height', () => {
+describe('orbLevel: a level only from a real frame', () => {
+  it('no frame: not measured, the plain words', () => {
     const s = new VoiceSignal()
     const cv = coreViewOf(core({ state: 'listening' }), Date.now() - 1000)
     const lv = orbLevel(s, cv, Date.now(), 'listening')
     expect(lv.measured).toBe(false)
     expect(lv.text).toBe('MIC no level yet')
-    expect(waveTarget('listening', lv)).toBe(WAVE_MODE.listening.amp)
-    // a not-measured level never moves the waves, whatever value is passed in
-    expect(waveTarget('speaking', { measured: false, value: 1 })).toBe(waveTarget('speaking', { measured: false, value: 0 }))
+    expect(lv.value).toBe(0)
+  })
+  it('the mic scalar maps on a log scale, so a normal voice does not saturate it', () => {
+    expect(scalarUnit(0)).toBe(0)
+    expect(scalarUnit(0.04)).toBeCloseTo(0.04, 2) // the core's own silence threshold sits near the floor
+    expect(scalarUnit(0.5)).toBeCloseTo(0.48, 2)
+    expect(scalarUnit(5)).toBeCloseTo(0.88, 2)
+    expect(scalarUnit(50)).toBe(1)
+    const s = new VoiceSignal()
+    const now = Date.now()
+    s.ingest({ channel: 'in', t: null, seq: null, sr: null, rmsDb: null, peakDb: null, bands: null, level: 0.5, latMs: null, final: false, thrDb: null, speechProb: null, vadThreshold: null, speaking: null, arrival: now })
+    const lv = orbLevel(s, coreViewOf(core({ state: 'listening' }), now - 1000), now + 10, 'listening')
+    expect(lv.measured).toBe(true)
+    expect(lv.text).toBe('MIC relative')
+    expect(lv.value).toBeCloseTo(0.48, 2)
   })
   it('a fresh frame on the channel the mode reads: measured, a value, the dB as text', () => {
     const s = new VoiceSignal()
@@ -58,7 +70,6 @@ describe('orbLevel and the waves: a height that follows sound only from a real f
     expect(lv.channel).toBe('out')
     expect(lv.value).toBeGreaterThan(0)
     expect(lv.text).toBe('SPEAKER -21 dB')
-    expect(waveTarget('speaking', lv)).toBeGreaterThan(WAVE_MODE.speaking.amp * 0.5)
     // the same frame read 600 ms later is stale: back to the words, no level
     expect(orbLevel(s, cv, now + 600, 'speaking').measured).toBe(false)
   })
@@ -69,13 +80,6 @@ describe('orbLevel and the waves: a height that follows sound only from a real f
     const lv = orbLevel(s, coreViewOf(core({ state: 'thinking' }), now - 500), now + 10, 'thinking')
     expect(lv.measured).toBe(false)
     expect(lv.text).toBe('no level while thinking')
-  })
-  it('a wave path spans the field and stays inside it at the largest real height', () => {
-    const d = wavePath(0, 1.2, WAVE_MODE.speaking.amp + WAVE_MODE.speaking.live, 0.5, 1)
-    const ys = [...d.matchAll(/[ML][\d.]+ ([\d.-]+)/g)].map((m) => Number(m[1]))
-    expect(ys.length).toBe(57)
-    expect(Math.min(...ys)).toBeGreaterThanOrEqual(0)
-    expect(Math.max(...ys)).toBeLessThanOrEqual(240)
   })
 })
 

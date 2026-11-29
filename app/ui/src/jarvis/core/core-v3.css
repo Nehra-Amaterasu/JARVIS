@@ -1,23 +1,17 @@
 /* ==========================================================================
-   Core, Talk under the v3 look: ONE stage (owner, 25 Nov). The first tray holds the orb in the middle, the wave lines through
-   it, the state word, the wake row or the four path lamps, and the conversation just under it, fading up into the ground.
-   The second tray is the voice path with its seconds, the third the health of the five organs. Every rule sits under
-   :root[data-look='v3'], so the classic look never matches one.
+   Core, Talk under the v3 look: ONE stage (owner, 25 Nov). The first tray holds JARVIS's face in the middle (a round dot-matrix
+   display set in the clay: a raised rim, a sunk well, the dots in the well; CoreOrb.tsx and face.ts), the state word, the wake
+   row or the voice path, and the conversation just under it, fading up into the ground. The second tray is the voice path with
+   its seconds, the third the health of the five organs. Every rule sits under :root[data-look='v3'], so the classic look never
+   matches one.
 
-   Colour: tokens only (shell-v3-tokens.css). The four wave inks are DERIVED from the JARVIS accent (--accent, oklch about
-   0.66 / 0.19 / 42): amber +34 degrees of hue and +0.13 lightness, red -20 degrees, violet -108 degrees, as in the owner's
-   sketch (yellow, orange, red, violet). A browser without relative colour falls back to the accent's own three stops.
+   Colour (design reset, 28 Nov): monochrome first. Tokens only: the face is --ink on the well; the ONE use of --accent is the
+   live level (the dots a measured level lights, and the level row's lit dots); the stopped face is --fault. No gradient, no
+   glow, no blur. The canvas reads the three inks off the probe below, so a palette change next door repaints it with no code.
    Material: no hairline borders; raised keys and the rim are the soft-key shadows (--sh-raise, --sh-now), wells are pressed
-   (--sh-press). Motion: the loops below are allowed since 25 Nov; reduced motion and the app's calm setting stop all of them.
+   (--sh-press). Motion: reduced motion and the app's calm setting stop every loop here.
    ========================================================================== */
 :root[data-look='v3'] .jc3 {
-  /* design reset, 28 Nov: the orb's four inks (amber, orange, red, violet derived from the accent) were what the owner called
-     slop. One signal colour and the inks: the accent carries the live voice, ink2 and ink3 the quiet lines */
-  --orb-amber: var(--accent);
-  --orb-orange: var(--accent);
-  --orb-red: var(--ink2);
-  --orb-violet: var(--ink3);
-  --orb-breath: 5s;
   position: absolute;
   inset: 0;
   display: block;
@@ -29,7 +23,7 @@
 :root[data-look='v3'] .jc3 .s3-zones { height: 100%; }
 :root[data-look='v3'] .jc3 .jc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---- the first tray is a size container: the orb takes 40 percent of its height (208 px at 1366 x 768), never under 180 */
+/* ---- the first tray is a size container: the face takes 40 percent of its height (208 px at 1366 x 768), never under 180 */
 :root[data-look='v3'] .jc3 .s3-tray[data-step='1'] .s3-body { container-type: size; overflow: hidden; }
 :root[data-look='v3'] .jc3 .jc3-talk { display: grid; grid-template-rows: auto minmax(0, 1fr); row-gap: 0.5rem; height: 100%; min-height: 0; min-width: 0; }
 
@@ -53,8 +47,8 @@
 :root[data-look='v3'] .jc3 .jc-key[aria-disabled='true'] { background-image: none; background-color: var(--s3-well-30); box-shadow: none; color: var(--locked); transform: none; }
 :root[data-look='v3'] .jc3 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
-/* ---- the two upper corners of the stage, beside the orb: the state and Pause at the left, Voice, Earlier and Review at the
-   right. Each corner is a column no wider than the room beside the orb (143 px at 1120 x 720), so no key ever covers it */
+/* ---- the two upper corners of the stage, beside the face: the state and Pause at the left, Voice, Earlier and Review at the
+   right. Each corner is a column no wider than the room beside the face (143 px at 1120 x 720), so no key ever covers it */
 :root[data-look='v3'] .jc3 .jc3-corner {
   position: absolute;
   top: 0;
@@ -71,9 +65,10 @@
 :root[data-look='v3'] .jc3 .jc3-status-word { color: var(--ink); }
 :root[data-look='v3'] .jc3 .jc3-mono { font: 500 0.75rem/1 var(--s3-mono); color: var(--ink2); font-variant-numeric: tabular-nums; }
 
-/* ---- the hero: the stage (orb and waves), the words, the act row */
+/* ---- the hero: the stage (the face), the words, the act row */
 :root[data-look='v3'] .jc3 .jc3-hero {
   --orb: clamp(11.25rem, 40cqh, 18rem);
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -81,26 +76,14 @@
   min-width: 0;
 }
 :root[data-look='v3'] .jc3 .jc3-stage { position: relative; width: 100%; height: var(--orb); display: grid; place-items: center; }
-:root[data-look='v3'] .jc3 .jc3-waves { position: absolute; left: 0; top: 0; width: 100%; height: var(--orb); overflow: visible; pointer-events: none; }
-:root[data-look='v3'] .jc3 .jc3-waves path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-:root[data-look='v3'] .jc3 .jc3-waves path[data-w='0'] { stroke: var(--orb-amber); }
-:root[data-look='v3'] .jc3 .jc3-waves path[data-w='1'] { stroke: var(--orb-orange); }
-:root[data-look='v3'] .jc3 .jc3-waves path[data-w='2'] { stroke: var(--orb-red); }
-:root[data-look='v3'] .jc3 .jc3-waves path[data-w='3'] { stroke: var(--orb-violet); }
-/* behind the orb the lines fade out toward both edges of the tray; on top they are clipped to the well (its radius is 39
-   percent of the orb: the well sits 11 percent in), so they read as passing through the circle, not over its rim */
-:root[data-look='v3'] .jc3 .jc3-waves-glow,
-:root[data-look='v3'] .jc3 .jc3-waves-back {
-  -webkit-mask-image: linear-gradient(to right, transparent, currentColor 22%, currentColor 78%, transparent);
-  mask-image: linear-gradient(to right, transparent, currentColor 22%, currentColor 78%, transparent);
-}
-:root[data-look='v3'] .jc3 .jc3-waves-glow path { stroke-width: 7; opacity: 0.13; }
-:root[data-look='v3'] .jc3 .jc3-waves-back path { stroke-width: 1.6; opacity: 0.6; }
-:root[data-look='v3'] .jc3 .jc3-waves-front { z-index: 2; clip-path: circle(calc(var(--orb) * 0.39) at 50% 50%); }
-:root[data-look='v3'] .jc3 .jc3-waves-front path { stroke-width: 2.2; opacity: 0.95; }
-:root[data-look='v3'] .jc3 .jc3-waves { transition: opacity var(--s3-d-tint) var(--s3-ease); }
 
-/* the orb: a pillowy raised rim lit from the top left, a sunk well, a glow in the well, a thin ring and two orbit arcs */
+/* the probe the canvas reads its three inks from: zero size, never painted, but its colours are the live tokens */
+:root[data-look='v3'] .jc3 .jc3-face-inks { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+:root[data-look='v3'] .jc3 .jc3-face-inks [data-ink='ink'] { color: var(--ink); }
+:root[data-look='v3'] .jc3 .jc3-face-inks [data-ink='accent'] { color: var(--accent); }
+:root[data-look='v3'] .jc3 .jc3-face-inks [data-ink='fault'] { color: var(--fault); }
+
+/* the face: a raised rim lit from the top left and a sunk well; the dot display fills the well */
 :root[data-look='v3'] .jc3 .jc3-orb {
   position: relative;
   z-index: 1;
@@ -121,106 +104,49 @@
   border-radius: 50%;
   background-color: var(--raised);
   box-shadow: var(--sh-now), var(--edge);
+  transition: box-shadow var(--s3-d-tint) var(--s3-ease);
 }
+/* asleep and stopped, the rim sits lower (the key's resting relief): awake, it stands up. One physical cue that needs no colour */
+:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='asleep'], [data-mode='fault']) .jc3-orb-rim { box-shadow: var(--sh-raise), var(--edge); }
 :root[data-look='v3'] .jc3 button.jc3-orb:hover .jc3-orb-rim { box-shadow: var(--sh-raise-hover), var(--edge); }
-:root[data-look='v3'] .jc3 button.jc3-orb:active .jc3-orb-rim { box-shadow: var(--sh-raise), var(--edge); }
+:root[data-look='v3'] .jc3 button.jc3-orb:active .jc3-orb-rim { box-shadow: var(--sh-press), var(--edge); }
 :root[data-look='v3'] .jc3 .jc3-orb-well {
   position: absolute;
-  inset: 11%;
+  inset: 9%;
   border-radius: 50%;
   overflow: hidden;
   background-color: var(--s3-well);
   box-shadow: var(--sh-press);
 }
-:root[data-look='v3'] .jc3 .jc3-orb-glow {
-  --orb-o: 0.3;
-  --orb-s: 0.86;
-  position: absolute;
-  inset: 4%;
-  border-radius: 50%;
-  /* a flat disc of the accent, not a radial glow (28 Nov); its scale still follows only a measured level */
-  inset: 24%;
-  background-color: color-mix(in oklab, var(--orb-orange) 34%, transparent);
-  opacity: var(--orb-o);
-  /* --orb-l is written per frame by the loop, 0..1, and only from a measured level (CoreOrb.tsx) */
-  transform: scale(calc(var(--orb-s) + 0.24 * var(--orb-l, 0)));
-  transition: opacity var(--s3-d-tint) var(--s3-ease);
-}
-:root[data-look='v3'] .jc3 .jc3-orb-marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-:root[data-look='v3'] .jc3 .jc3-orb-ring {
-  fill: none;
-  stroke: var(--orb-orange);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 100 0;
-  opacity: 0.45;
-  /* the gap of the listening ring is the last 22 of 100: rotated so it opens at nine o'clock, where the lines come in */
-  transform: rotate(-140deg);
-  transform-box: view-box;
-  transform-origin: 100px 100px;
-  transition: stroke-dasharray var(--s3-d-tint) var(--s3-ease), opacity var(--s3-d-tint) var(--s3-ease);
-}
-:root[data-look='v3'] .jc3 .jc3-orb-orbit { transform-box: view-box; transform-origin: 100px 100px; opacity: 0; transition: opacity var(--s3-d-state) var(--s3-ease); }
-:root[data-look='v3'] .jc3 .jc3-orb-orbit path { fill: none; stroke-width: 2.6; stroke-linecap: round; }
-:root[data-look='v3'] .jc3 .jc3-orb-orbit[data-n='1'] path { stroke: var(--orb-amber); }
-:root[data-look='v3'] .jc3 .jc3-orb-orbit[data-n='2'] path { stroke: var(--orb-violet); }
+/* the display: 19 x 19 dots clipped to the circle, 5 percent in from the well so no dot touches its edge */
+:root[data-look='v3'] .jc3 .jc3-face { position: absolute; inset: 5%; display: block; width: 90%; height: 90%; }
 
-/* ---- the modes. Each differs by shape (ring gap, arcs, wave height) and by light, so a still frame still says which */
-/* asleep: dim, the well breathes once every 5 s, the lines lie flat and faint */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='asleep'] .jc3-waves { opacity: 0.32; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='asleep'] .jc3-orb-ring { opacity: 0.22; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='asleep'] .jc3-orb-glow { --orb-o: 0.26; animation: jc3-breathe var(--orb-breath) ease-in-out infinite; }
-/* stopped: the ring turns the fault ink, no glow, the lines flat */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='fault'] .jc3-waves { opacity: 0.2; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='fault'] .jc3-orb-ring { stroke: var(--fault); opacity: 0.85; stroke-dasharray: 8 4; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='fault'] .jc3-orb-glow { --orb-o: 0.08; }
-/* waking: the ring turns, dashed, while the process starts */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='waking'] .jc3-orb-ring { stroke-dasharray: 12 6; opacity: 0.7; animation: jc3-spin 2.4s linear infinite; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='waking'] .jc3-orb-glow { --orb-o: 0.4; animation: jc3-breathe 2s ease-in-out infinite; }
-/* ready (awake, waiting for the wake word): a calm open well */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='ready'] .jc3-orb-glow { --orb-o: 0.38; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='ready'] .jc3-orb-ring { opacity: 0.55; }
-/* listening: the ring opens toward the incoming lines */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='listening'] .jc3-orb-ring { stroke-dasharray: 78 22; opacity: 0.85; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='listening'] .jc3-orb-glow { --orb-o: 0.5; }
-/* writing and thinking: two arcs orbit the well, the lines settle to a calm line */
-:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-orbit { opacity: 0.9; }
-:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-orbit[data-n='1'] { animation: jc3-spin 2.4s linear infinite; }
-:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-orbit[data-n='2'] { animation: jc3-spin 3.6s linear infinite reverse; }
-:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-ring { opacity: 0.3; }
-:root[data-look='v3'] .jc3 .jc3-hero:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-glow { --orb-o: 0.42; animation: jc3-breathe 2.4s ease-in-out infinite; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='writing'] .jc3-orb-orbit[data-n='2'] { opacity: 0.4; }
-/* speaking: the brightest, the glow full */
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='speaking'] .jc3-orb-ring { opacity: 0.9; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='speaking'] .jc3-orb-glow { --orb-o: 0.78; --orb-s: 0.92; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='speaking'] .jc3-waves-back path { opacity: 0.8; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-mode='speaking'] .jc3-waves-glow path { opacity: 0.2; }
-
-/* the still form (reduced motion, calm, Pause, a gallery): nothing loops; the pose of the mode stays. !important because the
-   mode rules above are more specific (0,5,0) and must lose to a stop, whatever mode is drawn */
-:root[data-look='v3'] .jc3 .jc3-hero[data-form='still'] * { animation: none !important; }
-:root[data-look='v3'] .jc3 .jc3-hero[data-form='still']:is([data-mode='writing'], [data-mode='thinking']) .jc3-orb-orbit[data-n='2'] { transform: rotate(150deg); }
-
-@keyframes jc3-breathe {
-  0%, 100% { opacity: calc(var(--orb-o) * 0.55); transform: scale(calc(var(--orb-s) - 0.05)); }
-  50% { opacity: var(--orb-o); transform: scale(var(--orb-s)); }
-}
-@keyframes jc3-spin { to { transform: rotate(220deg); } from { transform: rotate(-140deg); } }
-
-/* ---- the words under the orb: the state word, one plain line, the level as a machine value */
+/* ---- the words under the face: the state word, one plain line, the level row */
 :root[data-look='v3'] .jc3 .jc3-say { display: grid; justify-items: center; row-gap: 0.125rem; text-align: center; max-width: 38rem; }
 :root[data-look='v3'] .jc3 .jc3-say p { margin: 0; }
 :root[data-look='v3'] .jc3 .jc3-word { font: 650 1.375rem/1.15 var(--s3-ui); letter-spacing: -0.01em; color: var(--ink); }
 :root[data-look='v3'] .jc3 .jc3-line { font: 500 0.875rem/1.4 var(--s3-ui); color: var(--ink2); overflow-wrap: anywhere; }
 :root[data-look='v3'] .jc3 .jc3-line[data-fault] { color: var(--ink); }
 :root[data-look='v3'] .jc3 .jc3-fault { display: inline-flex; align-items: center; gap: 0.25rem; margin-right: 0.5rem; color: var(--fault); font: 700 0.75rem/1 var(--s3-mono); letter-spacing: 0.06em; vertical-align: 0.0625rem; }
-:root[data-look='v3'] .jc3 .jc3-level { display: inline-flex; align-items: center; gap: 0.5rem; font: 600 0.75rem/1.2 var(--s3-mono); letter-spacing: 0.04em; color: var(--ink3); }
+:root[data-look='v3'] .jc3 .jc3-level { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 1.25rem; font: 600 0.75rem/1.2 var(--s3-mono); letter-spacing: 0.04em; color: var(--ink3); font-variant-numeric: tabular-nums; }
 :root[data-look='v3'] .jc3 .jc3-level[data-measured='true'] { color: var(--ink2); }
 :root[data-look='v3'] .jc3 .jc3-level-word { color: var(--live); font-weight: 700; }
 :root[data-look='v3'] .jc3[data-simulated='true'] .jc3-level-word { color: var(--sim); }
+/* the level row's 12 dots: the faint row always, the lit copy clipped to the follower's value (--lv, 0..1, written per frame by
+   the face's loop and only from a measured level). A clip, not a width: no layout per frame */
+:root[data-look='v3'] .jc3 .jc3-meter { position: relative; display: inline-flex; color: var(--ink2); }
+:root[data-look='v3'] .jc3 .jc3-meter-base { opacity: 0.35; }
+:root[data-look='v3'] .jc3 .jc3-meter-base .v3-dot-on { opacity: 0.4; }
+:root[data-look='v3'] .jc3 .jc3-meter-lit { position: absolute; inset: 0; color: var(--accent); clip-path: inset(0 calc((1 - var(--lv, 0)) * 100%) 0 0); }
+:root[data-look='v3'] .jc3 .jc3-level[data-measured='false'] .jc3-meter-lit { visibility: hidden; }
+/* the mic's own gate threshold (the `threshold` the core sends with each mic frame): one raised dot where the voice must cross */
+:root[data-look='v3'] .jc3 .jc3-meter-thr { position: absolute; top: -0.3125rem; left: calc(var(--thr) * 100%); width: 0.25rem; height: 0.25rem; margin-left: -0.125rem; border-radius: 50%; background-color: var(--ink2); }
+/* "no level": a hollow ring of dots, ink3, the kit's WAITING shape in small */
+:root[data-look='v3'] .jc3 .jc3-nolevel { display: inline-flex; color: var(--ink2); }
 
-/* ---- the act row: asleep the mode and the ONE accent key; awake the four lamps and the sleep key */
-:root[data-look='v3'] .jc3 .jc3-act { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.625rem 0.75rem; }
+/* ---- the act row: asleep the mode and the ONE accent key; awake the voice path and the sleep key */
+/* the row is the hero's full width, so the path's own width resolves and the path and the sleep key share one line */
+:root[data-look='v3'] .jc3 .jc3-act { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.625rem 0.75rem; width: 100%; }
 :root[data-look='v3'] .jc3 .jc3-mode { display: inline-flex; gap: 0.25rem; padding: 0.25rem; border: 0; border-radius: 1.125rem; background-color: var(--s3-well-50); box-shadow: var(--sh-press); }
 :root[data-look='v3'] .jc3 .jc3-mode button { min-height: 44px; padding: 0 0.875rem; border: 0; border-radius: 0.875rem; background: transparent; color: var(--ink2); font: 600 0.8125rem/1 var(--s3-ui); cursor: pointer; }
 :root[data-look='v3'] .jc3 .jc3-mode button[aria-checked='true'] { background-color: var(--raised); box-shadow: var(--sh-raise); color: var(--ink); }
@@ -250,15 +176,51 @@
 }
 :root[data-look='v3'] .jc3 .jc-sleep { min-height: 44px; }
 
-/* the four lamps: a pressed track, the running step raised and warm */
-:root[data-look='v3'] .jc3 .jc3-path { display: flex; gap: 0.25rem; margin: 0; padding: 0.25rem; list-style: none; border-radius: 1.125rem; background-color: var(--s3-well-50); box-shadow: var(--sh-press); }
-:root[data-look='v3'] .jc3 .jc3-path-step { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.25rem; padding: 0 0.75rem; border-radius: 0.875rem; color: var(--ink2); font: 600 0.75rem/1 var(--s3-ui); transition: background-color var(--s3-d-state) var(--s3-ease), box-shadow var(--s3-d-state) var(--s3-ease), color var(--s3-d-state) var(--s3-ease); }
-:root[data-look='v3'] .jc3 .jc3-path-lamp { width: 0.6875rem; height: 0.6875rem; color: var(--lamp-ink, var(--ink3)); }
+/* ---- the voice path under the face: four cells of one pressed track. Each: its dot figure, its word, ONE number (elapsed while
+   it runs, the last turn's seconds otherwise, a dash for none). The running cell stands up out of the track (raised, full ink)
+   and, when a median exists, a bar under it fills as elapsed over that median */
+:root[data-look='v3'] .jc3 .jc3-path {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+  width: min(100%, 27rem);
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  border-radius: 1.125rem;
+  background-color: var(--s3-well-50);
+  box-shadow: var(--sh-press);
+}
+:root[data-look='v3'] .jc3 .jc3-path-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  border-radius: 0.875rem;
+  color: var(--ink2);
+  transition: background-color var(--s3-d-state) var(--s3-ease), box-shadow var(--s3-d-state) var(--s3-ease), color var(--s3-d-state) var(--s3-ease);
+}
+:root[data-look='v3'] .jc3 .jc3-path-fig { color: var(--ink3); }
+:root[data-look='v3'] .jc3 .jc3-path-step[data-has] .jc3-path-fig { color: var(--ink2); }
+:root[data-look='v3'] .jc3 .jc3-path-step[data-state='fault'] .jc3-path-fig { color: var(--fault); }
+:root[data-look='v3'] .jc3 .jc3-path-words { display: grid; row-gap: 0.1875rem; min-width: 0; text-align: left; }
+:root[data-look='v3'] .jc3 .jc3-path-word { font: 600 0.75rem/1 var(--s3-ui); color: inherit; }
+:root[data-look='v3'] .jc3 .jc3-path-sec { font: 500 0.6875rem/1 var(--s3-mono); color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:root[data-look='v3'] .jc3 .jc3-path-step[data-has] .jc3-path-sec { color: var(--ink2); }
 :root[data-look='v3'] .jc3 .jc3-path-step[data-on] { background-color: var(--raised); box-shadow: var(--sh-raise); color: var(--ink); }
-:root[data-look='v3'] .jc3 .jc3-path-step[data-on] .jc3-path-lamp { animation: jc3-blink 1.4s ease-in-out infinite; }
-@keyframes jc3-blink { 50% { opacity: 0.35; } }
+:root[data-look='v3'] .jc3 .jc3-path-step[data-on] .jc3-path-fig,
+:root[data-look='v3'] .jc3 .jc3-path-step[data-on] .jc3-path-sec { color: var(--ink); }
+/* the running figure breathes as one (opacity on the figure's own box, so it can run on the compositor: a per-dot stagger on
+   the svg circles repainted the cell every frame) */
+:root[data-look='v3'] .jc3 .jc3-path-step[data-on] .jc3-path-fig { animation: jc3-step 1.6s ease-in-out infinite; will-change: opacity; }
+@keyframes jc3-step { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+:root[data-look='v3'] .jc3 .jc3-path-bar { position: absolute; left: 0.625rem; right: 0.625rem; bottom: 0.3125rem; height: 0.1875rem; border-radius: 0.125rem; background-color: var(--acc-soft); overflow: hidden; }
+:root[data-look='v3'] .jc3 .jc3-path-bar::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background-color: var(--ink2); transform: scaleX(var(--f, 0)); transform-origin: left center; transition: transform var(--s3-d-state) var(--s3-ease); }
 
-/* ---- the conversation: a centred column under the orb, newest at the bottom, fading up into the ground.
+/* ---- the conversation: a centred column under the face, newest at the bottom, fading up into the ground.
    The mask is on the scroller's own box, so it stays put while the lines scroll through it: a line is fully opaque in the
    lower 60 percent of the log and gone at its top edge (it was 42: at 768 px high the log is about 150 px, and a two-line newest
    turn then began 14 px inside the fade). currentColor stands for "opaque" (a mask reads alpha only). */
@@ -286,7 +248,10 @@
 :root[data-look='v3'] .jc3 .jc3-turn .lamp { display: inline-flex; color: var(--lamp-ink); }
 :root[data-look='v3'] .jc3 .jc3-turn-text { margin: 0; font: 400 0.9375rem/1.5 var(--s3-ui); color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
 :root[data-look='v3'] .jc3 .jc3-turn[data-role='you'] .jc3-turn-text { color: var(--ink2); }
-:root[data-look='v3'] .jc3 .jc3-log-empty { display: grid; row-gap: 0.75rem; margin-top: auto; }
+:root[data-look='v3'] .jc3 .jc3-log-empty { display: grid; row-gap: 0.75rem; margin-top: auto; justify-items: center; }
+/* the empty log's figure: three unlit lines of text, and a lit cursor only while the core runs (Transcript.tsx, face.ts) */
+:root[data-look='v3'] .jc3 .jc3-log-fig { color: var(--ink2); }
+:root[data-look='v3'] .jc3 .jc3-log-fig[data-running='true'] { animation: jc3-step 1.6s ease-in-out infinite; will-change: opacity; }
 :root[data-look='v3'] .jc3 .jc3-log-note { margin: 0; text-align: center; font: 500 0.8125rem/1.4 var(--s3-ui); color: var(--ink3); }
 :root[data-look='v3'] .jc3 .jc3-log .jc-review-line,
 :root[data-look='v3'] .jc3 .jc3-log .jc-review { margin-top: 0.5rem; }
@@ -325,17 +290,20 @@
   :root[data-look='v3'] .jc3 .jc3-wake kbd { display: none; }
 }
 
-/* ---- the phone (the v3 shell's own break, 700 px): orb on top (200 px), the act row, the conversation, the keys */
+/* ---- the phone (the v3 shell's own break, 700 px): face on top (200 px), the act row, the conversation, the keys */
 @media (max-width: 700px) {
   :root[data-look='v3'] .jc3 .s3-tray[data-step='1'] .s3-body { container-type: normal; overflow: visible; }
   :root[data-look='v3'] .jc3 .jc3-talk { grid-template-rows: auto auto; height: auto; }
   :root[data-look='v3'] .jc3 .jc3-hero { --orb: 12.5rem; }
-  /* the corners have no room beside a 200 px orb on a 390 px screen: they become two centred rows under it */
+  /* the corners have no room beside a 200 px face on a 390 px screen: they become two centred rows under it */
   :root[data-look='v3'] .jc3 .jc3-stage { display: flex; flex-wrap: wrap; justify-content: center; height: auto; row-gap: 0.5rem; }
   :root[data-look='v3'] .jc3 .jc3-orb { margin-inline: calc(50% - var(--orb) / 2); }
   :root[data-look='v3'] .jc3 .jc3-corner { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; max-width: none; width: 100%; }
   :root[data-look='v3'] .jc3 .jc3-log { height: 20rem; }
   :root[data-look='v3'] .jc3 .jc3-word { font-size: 1.25rem; }
+  /* four cells across 358 px: the figure gives way to the word and the number, which carry the meaning */
+  :root[data-look='v3'] .jc3 .jc3-path { width: 100%; }
+  :root[data-look='v3'] .jc3 .jc3-path-step { padding: 0 0.5rem; gap: 0.375rem; }
 }
 
 /* ---- motion off: every loop of this view stops (the OS setting and the app's calm setting) */
@@ -343,11 +311,11 @@
   :root[data-look='v3'] .jc3 *, :root[data-look='v3'] .jc3 *::before, :root[data-look='v3'] .jc3 *::after { animation: none !important; transition: none !important; }
 }
 :root[data-look='v3'][data-motion='calm'] .jc3 * { animation: none !important; transition: none !important; }
+:root[data-look='v3'] .jc3 .jc3-hero[data-form='still'] .jc3-act * { animation: none !important; }
 
 @media (forced-colors: active) {
   :root[data-look='v3'] .jc3 .jc3-orb-rim { border: 2px solid CanvasText; forced-color-adjust: none; background: Canvas; }
-  :root[data-look='v3'] .jc3 .jc3-waves path { stroke: CanvasText; }
-  :root[data-look='v3'] .jc3 .jc3-orb-ring { stroke: Highlight; }
+  :root[data-look='v3'] .jc3 .jc3-face-inks [data-ink] { color: CanvasText; }
   :root[data-look='v3'] .jc3 .jc3-log-scroll { -webkit-mask-image: none; mask-image: none; }
   :root[data-look='v3'] .jc3 .jc3-path-step[data-on] { outline: 2px solid Highlight; }
 }

@@ -324,10 +324,11 @@ for (const look of LOOKS) {
       m.link = 'waiting'; m.accounts = [{ name: 'main', state: 'waiting', reason: 'Not signed in yet.' }, { name: 'college', state: 'waiting', reason: 'Not signed in yet.' }]
       await remount(page)
       await expect(plate).toContainText('WAITING'); await expect(plate).toContainText('Not signed in yet: press Connect')
+      // the accounts are one dropdown (package Y, 30 Nov): the picked account has its key, Add account is the last option
       await expect(plate.getByRole('button', { name: 'Connect main' })).toBeVisible()
-      await expect(plate.getByRole('button', { name: 'Add account' })).toBeVisible()
+      await expect(plate.getByRole('combobox', { name: 'Account' }).locator('option', { hasText: 'Add account' })).toHaveCount(1)
       await measure(page, tag('plate waiting'), problems); await shot(page, look.id, size, 'plate-2-waiting')
-      await plate.getByRole('button', { name: 'Add account' }).click()
+      await plate.getByRole('combobox', { name: 'Account' }).selectOption({ label: 'Add account…' })
       await plate.getByLabel('Short name for the account').fill('Bad Name!')
       await expect(plate).toContainText('Use 1 to 20 lower-case letters, digits or - only.')
       await measure(page, tag('plate add-account error'), problems)

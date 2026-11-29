@@ -171,6 +171,10 @@ describe('the chosen assignment', () => {
     expect(ann.querySelectorAll('li')).toHaveLength(4)
     expect(ann.textContent).toContain('The lab moves to room 4.')
     expect(ann.textContent).toContain('and 1 more')
+    // "and 1 more" is a key (30 Nov): the fourth announcement was not readable anywhere before
+    click(ann.querySelector('button')!)
+    expect(ann.querySelectorAll('li')).toHaveLength(5)
+    expect(ann.querySelector('button')!.textContent).toBe('Show fewer')
     expect(q('[data-component="classroom-calendar"]').textContent).toContain('27 Nov 2026, 10:00')
     expect(q('[data-component="classroom-calendar"]').textContent).toContain('30 Nov 2026, all day')
   })

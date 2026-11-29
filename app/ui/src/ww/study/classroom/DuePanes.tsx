@@ -6,11 +6,12 @@
 // when the engine says late; neither is a grade, a colour or a judgement. There is no key that turns work in, because Google does not
 // let an outside app do it: "Open in Classroom" goes to the page where it happens. A count is drawn only beside the state word of the
 // answer it came from, and a list that is waiting says the engine's sentence.
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Button, Field, Segmented } from '../../../shared/kit'
 import { Lamp, readingOf, showsNumber } from '../../../shared/lamp'
 import { formatDay, formatStamp } from '../../../shared/stamp'
 import type { GcrAnnouncement, GcrAnswer, GcrAssignment, GcrAssignmentsBody, GcrCourse, GcrEvent, GcrWork } from '../adapters/gcrTypes'
+import { MoreKey } from './LinkPanel'
 import { useBringIntoView } from './Reader'
 import { NoticeLine, Pose } from './ShelfPanes'
 import { ANNOUNCEMENTS_SHOWN, EVENTS_SHOWN, type Due, type DueShow } from './useDue'
@@ -96,7 +97,10 @@ export function DueList({ items, chosen, onChoose }: { items: readonly GcrAssign
   )
 }
 
+// "and N more" opens the rest in place (30 Nov): it was a line of text, so the 4th announcement on and the 6th entry on could not be
+// read anywhere, while the tray body that holds them scrolls since 28 Nov
 function AnnouncementList({ r }: { r: GcrAnswer<{ items: GcrAnnouncement[] }> | null }) {
+  const [all, setAll] = useState(false)
   const reading = r ? readingOf({ state: r.state, reason: r.reason }) : readingOf({ state: 'waiting', reason: 'asking the engine' })
   const items = r?.data?.items ?? []
   const rest = items.length - ANNOUNCEMENTS_SHOWN
@@ -106,13 +110,13 @@ function AnnouncementList({ r }: { r: GcrAnswer<{ items: GcrAnnouncement[] }> | 
       <p className="cr-state"><Lamp reading={reading} />{reading.reason && <span className="cr-why">{reading.reason}</span>}</p>
       {r && r.state === 'live' && items.length > 0 && (
         <ul className="cr-due-plain">
-          {items.slice(0, ANNOUNCEMENTS_SHOWN).map((x) => (
+          {(all ? items : items.slice(0, ANNOUNCEMENTS_SHOWN)).map((x) => (
             <li key={x.id}>
               <span className="cr-fine">{[x.course_name, x.posted ? formatStamp(x.posted) : ''].filter(Boolean).join(', ')}</span>
               <span className="cr-due-text">{x.text}</span>
             </li>
           ))}
-          {rest > 0 && <li className="cr-fine">{`and ${rest} more`}</li>}
+          <MoreKey rest={rest} open={all} onToggle={() => setAll((v) => !v)} what="announcements" />
         </ul>
       )}
     </section>
@@ -120,6 +124,7 @@ function AnnouncementList({ r }: { r: GcrAnswer<{ items: GcrAnnouncement[] }> | 
 }
 
 function CalendarList({ r }: { r: GcrAnswer<{ items: GcrEvent[] }> | null }) {
+  const [all, setAll] = useState(false)
   const reading = r ? readingOf({ state: r.state, reason: r.reason }) : readingOf({ state: 'waiting', reason: 'asking the engine' })
   const items = r?.data?.items ?? []
   const rest = items.length - EVENTS_SHOWN
@@ -129,13 +134,13 @@ function CalendarList({ r }: { r: GcrAnswer<{ items: GcrEvent[] }> | null }) {
       <p className="cr-state"><Lamp reading={reading} />{reading.reason && <span className="cr-why">{reading.reason}</span>}</p>
       {r && r.state === 'live' && items.length > 0 && (
         <ul className="cr-due-plain">
-          {items.slice(0, EVENTS_SHOWN).map((x) => (
+          {(all ? items : items.slice(0, EVENTS_SHOWN)).map((x) => (
             <li key={x.id}>
               <span className="cr-due-text">{x.title}</span>
               <span className="cr-fine cr-due-mono">{x.all_day ? `${formatDay(x.start)}, all day` : formatStamp(x.start)}</span>
             </li>
           ))}
-          {rest > 0 && <li className="cr-fine">{`and ${rest} more`}</li>}
+          <MoreKey rest={rest} open={all} onToggle={() => setAll((v) => !v)} what="calendar entries" />
         </ul>
       )}
     </section>

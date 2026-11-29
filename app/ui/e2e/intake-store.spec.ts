@@ -125,6 +125,8 @@ async function openIntake(page: Page, baseURL: string | undefined) {
   for (let k = 0; k < 6; k++) { await blurText(page); await page.keyboard.press('[') }
   for (let k = 0; k < 3; k++) { await blurText(page); await page.keyboard.press(']') }
   await expect(page.locator('.s2-page')).toHaveAttribute('data-view', 'library')
+  // the place opens on the Classroom face since package Y (30 Nov); Intake is the second face
+  await page.getByRole('radiogroup', { name: 'Library face' }).getByRole('radio', { name: 'Intake' }).click({ timeout: 20_000 })
   await expect(page.locator('[data-component="intake-desk"]')).toBeVisible({ timeout: 20_000 })
 }
 

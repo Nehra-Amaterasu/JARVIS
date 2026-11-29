@@ -1,0 +1,51 @@
+/* The Classroom face's four steps and the account dropdown (package Y, 30 Nov). Every class starts with lbw- ("library workflow"):
+   the cr- names are shared with the Career page and both stylesheets are global (a .gl collision switched the gallery off on 30
+   Nov), and no lbw- name existed anywhere under src (grepped 30 Nov). Tokens and rem only, as in classroom.css; monochrome: the
+   step to do is the raised one, the others are sunk wells, and no colour, tint or hairline says it. Nothing is under 0.75rem. */
+
+.lbw-wrap { min-inline-size: 0; }
+.lbw-flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+.lbw-step {
+  display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.25rem 0.625rem; align-items: start; min-inline-size: 0;
+  padding: 0.5rem 0.625rem; border-radius: var(--r-ctl, 0.875rem); background: var(--surface-sunk); box-shadow: var(--elev-recessed);
+}
+.lbw-step[data-turn='now'] { background: var(--surface-raised); box-shadow: var(--elev-low); }
+.lbw-n {
+  inline-size: 1.75rem; block-size: 1.75rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); box-shadow: var(--elev-recessed);
+}
+.lbw-step[data-turn='now'] .lbw-n { color: var(--ink-1); background: var(--surface-ground); box-shadow: var(--elev-low); }
+.lbw-main { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+.lbw-name { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.5rem; font-size: 0.875rem; line-height: 1.75rem; font-weight: 600; color: var(--ink-1); }
+.lbw-turn { font-size: 0.75rem; line-height: 1.2; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
+.lbw-say { margin: 0; font-size: 0.8125rem; line-height: 1.4; color: var(--ink-1); overflow-wrap: anywhere; }
+.lbw-step[data-turn='waits'] .lbw-say, .lbw-step[data-turn='off'] .lbw-say { color: var(--ink-2); }
+/* "Step 1: " for a screen reader; the number beside it is drawn for the eye */
+.lbw-vis { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lbw-link { gap: 0.5rem; }
+
+/* the account dropdown: the select and the one key of the picked account share a row and wrap when the tray is narrow */
+.lbw-acct { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+.lbw-acct-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; min-inline-size: 0; }
+.lbw-acct-row .lbw-acct-pick { flex: 1 1 10rem; min-inline-size: 0; }
+.lbw-acct-row .lbw-acct-pick select { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+/* "college: not connected" was cut to "not connecte" in the 189 px the key leaves at 1366 (pass 2): the kit's 16 px each side is
+   10 px before the words and 4 px before the native arrow here, which is the 18 px the words were short */
+:root[data-theme] .lbw-acct-pick select.ww-input { padding-inline: 0.625rem 0.25rem; }
+
+/* the counts of the last sync and Sync now on one row; the key drops under the counts when the tray is narrow */
+.lbw-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.375rem 0.75rem; min-inline-size: 0; }
+.lbw-row .cr-counts { flex: 1 1 9rem; min-inline-size: 0; }
+
+/* "and N more" is a key now: the rows past the first few were not reachable at all. It keeps its own width (a full-width key in a
+   list of text read as the list's main action, pass 1) */
+.lbw-more { list-style: none; display: flex; align-items: flex-start; }
+.cr-faults .lbw-more { margin-inline-start: -1rem; }
+
+/* the course picker at the head of Files: the whole Read step (a course, a file, Read note) in one tray, and in one sheet on the phone */
+.lbw-course { min-inline-size: 0; }
+.lbw-course select { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+
+/* the course list's head in the first tray, under the steps */
+.lbw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; min-inline-size: 0; }
+.lbw-h { margin: 0; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; font-weight: 600; color: var(--ink-2); }

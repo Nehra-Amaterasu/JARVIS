@@ -1,0 +1,224 @@
+/* ==========================================================================
+   Console > Hardware and Console > Crew under the v3 look (package C, plan row V5, 30 Nov 2026). Every rule sits under
+   :root[data-look='v3'] .jx3.cnr, so the older frame (and the unit tests, which run it) never matches one. The class prefix `cnr-`
+   ("console rows") was unused under app/ui/src when this file was written.
+
+   Why each block exists, with the number that decided it (measured in e2e/console-rows.spec.ts, before this file):
+   - the trays scroll their own body (the shell's, with its soft edge): the relay rack hid 346 px of rows under a box with overflow
+     hidden (805 px of content in 459), and on the phone the Said, Route, Relays and Settings sheets drew their content past the sheet
+     (Firmware 2,400 px in a 460 px sheet body that did not scroll);
+   - one grid per list, its rows on that grid (subgrid), so the name column, the state column and the key column line up: the staff
+     rows were a 3-column grid holding 5 cells, which put the Run key on a row of its own under the lamp column;
+   - nothing ends in an ellipsis: names, roles and lines wrap (three staff names and every relay name were cut at 1366);
+   - the settings tabs stay put and the pane under them scrolls; the classic cards inside it get one column (the firmware form was a
+     300 px side column beside a main column squeezed to about 80 px, 60 px of sideways overflow; the pin names were one letter wide).
+   Tokens only (styles/design/v3/glass.css): no colour literal, rem or a token for every length of type, radius, padding and gap.
+   ========================================================================== */
+
+/* ---- the trays: the shell's own scroll and soft edge, not an inner card that clips */
+:root[data-look='v3'] .jx3.cnr .s3-body { overflow-x: hidden; overflow-y: auto; }
+:root[data-look='v3'] .jx3.cnr .cnr-flow { display: flex; flex-direction: column; gap: var(--sp-12); min-width: 0; }
+
+/* ---- a quiet sub-heading inside a tray (the tray's own label names the job) */
+:root[data-look='v3'] .jx3.cnr .cnr-sub { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); min-width: 0; margin-block-start: var(--sp-4); }
+:root[data-look='v3'] .jx3.cnr .cnr-sub-title { margin: 0; min-width: 0; font: 650 var(--t-11) / 1.3 var(--f-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-sub-right { display: inline-flex; align-items: center; gap: var(--sp-8); flex: none; }
+
+/* ---- one list, one grid: the rows take the list's columns (subgrid), so every row's side column starts at the same x */
+:root[data-look='v3'] .jx3.cnr .cnr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--sp-4);
+  min-width: 0;
+}
+:root[data-look='v3'] .jx3.cnr .cnr-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: var(--sp-12);
+  align-items: start;
+  min-height: var(--hit);
+  padding: var(--sp-8) var(--sp-10);
+  border-radius: var(--rad-key);
+  color: var(--ink);
+}
+:root[data-look='v3'] .jx3.cnr .cnr-main { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-6); min-width: 0; text-align: right; }
+:root[data-look='v3'] .jx3.cnr .cnr-name { font: 650 var(--t-14) / 1.3 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-why { font: 400 var(--t-13) / 1.35 var(--f-ui); color: var(--ink2); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-meta { font: 500 var(--t-12) / 1.35 var(--f-ui); color: var(--ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-text,
+:root[data-look='v3'] .jx3.cnr .cnr-say { font: 400 var(--t-13) / 1.4 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-say { display: flex; align-items: flex-start; gap: var(--sp-6); margin-block-start: var(--sp-2); }
+
+/* ---- a state in words, its shape before it: the shape takes the state's colour, the words stay in ink */
+:root[data-look='v3'] .jx3.cnr .cnr-state { display: inline-flex; align-items: flex-start; gap: var(--sp-6); min-width: 0; font: 400 var(--t-13) / 1.35 var(--f-ui); color: var(--ink); text-align: left; }
+:root[data-look='v3'] .jx3.cnr .cnr-state > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-word > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-say > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-refusal > svg { flex: none; margin-block-start: 0.125rem; }
+:root[data-look='v3'] .jx3.cnr .cnr-state-word { overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr [data-lamp='live'] > svg { color: var(--live); }
+:root[data-look='v3'] .jx3.cnr [data-lamp='waiting'] > svg { color: var(--ink2); }
+:root[data-look='v3'] .jx3.cnr [data-lamp='simulated'] > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-sim > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-stamp > svg { color: var(--sim); }
+:root[data-look='v3'] .jx3.cnr [data-lamp='planned'] > svg { color: var(--ink3); }
+:root[data-look='v3'] .jx3.cnr [data-lamp='fault'] > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-say[data-state='fault'] > svg,
+:root[data-look='v3'] .jx3.cnr .cnr-refusal > svg { color: var(--fault); }
+:root[data-look='v3'] .jx3.cnr .cnr-refusal { display: flex; align-items: flex-start; gap: var(--sp-6); margin: 0; font: 500 var(--t-13) / 1.35 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-note,
+:root[data-look='v3'] .jx3.cnr .cnr-stamp,
+:root[data-look='v3'] .jx3.cnr .cnr-hint { margin: 0; font: 400 var(--t-12) / 1.45 var(--f-ui); color: var(--ink2); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-stamp { display: flex; align-items: center; gap: var(--sp-6); font-weight: 600; }
+:root[data-look='v3'] .jx3.cnr .cnr-empty { margin: 0; padding: var(--sp-8) var(--sp-10); }
+:root[data-look='v3'] .jx3.cnr .cnr-keys { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
+
+/* ---- the keys are the kit's soft v3 Key; in a row they keep one width, so On, Off and Sending do not move the column */
+:root[data-look='v3'] .jx3.cnr .cnr-side .cnr-key { min-inline-size: 5.5rem; }
+:root[data-look='v3'] .jx3.cnr .cnr-side .v3-locked { align-items: flex-end; text-align: right; }
+:root[data-look='v3'] .jx3.cnr .cnr-key svg { flex: none; }
+
+/* ---- the rows of a long list are told apart by space, not by a rule (pass 2: at 4 px the staff rows ran together) */
+:root[data-look='v3'] .jx3.cnr .cnr-st,
+:root[data-look='v3'] .jx3.cnr .cnr-sw { row-gap: var(--sp-12); }
+:root[data-look='v3'] .jx3.cnr .cnr-said { row-gap: var(--sp-8); }
+
+/* ---- Hardware, the board report: plain rows, the chip in the side column */
+:root[data-look='v3'] .jx3.cnr .cnr-rep .cnr-row { align-items: center; padding-block: var(--sp-6); }
+:root[data-look='v3'] .jx3.cnr .cnr-rep .cnr-name { font-weight: 500; }
+
+/* ---- Hardware, the switches: the key sits in the middle of its row's height */
+:root[data-look='v3'] .jx3.cnr .cnr-sw .cnr-row { align-items: center; }
+:root[data-look='v3'] .jx3.cnr .cnr-sw .cnr-main { gap: var(--sp-4); }
+
+/* ---- Crew, what was said: the time, then who and the line */
+:root[data-look='v3'] .jx3.cnr .cnr-said { grid-template-columns: auto minmax(0, 1fr); }
+:root[data-look='v3'] .jx3.cnr .cnr-said .cnr-row { padding-inline: var(--sp-4); }
+:root[data-look='v3'] .jx3.cnr .cnr-time { font: 500 var(--t-12) / 1.4 var(--f-mono); color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:root[data-look='v3'] .jx3.cnr .cnr-sim { display: inline-flex; align-items: center; gap: var(--sp-4); margin-inline-start: var(--sp-8); }
+
+/* ---- Crew, the route: each row is a soft key (the kit's selectable row: raised, lifts on hover, sinks on press) */
+:root[data-look='v3'] .jx3.cnr .cnr-rt { row-gap: var(--sp-6); }
+:root[data-look='v3'] .jx3.cnr .cnr-rt-li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; min-width: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row {
+  margin: 0;
+  border: 1px solid var(--hair);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  background: var(--raised);
+  box-shadow: var(--sh-raise);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--d-key) var(--ease), box-shadow var(--d-key) var(--ease);
+}
+:root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row:hover { transform: translateY(-1px); box-shadow: var(--sh-raise-hover); }
+:root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row:active { transform: none; box-shadow: var(--sh-press); }
+:root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+:root[data-look='v3'] .jx3.cnr .cnr-rt .cnr-row[data-state='planned'] { background: transparent; box-shadow: var(--sh-press); }
+:root[data-look='v3'] .jx3.cnr .cnr-rt .cnr-row[data-state='planned']:hover { box-shadow: var(--sh-press); }
+:root[data-look='v3'] .jx3.cnr .cnr-word {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--sp-6);
+  max-inline-size: 7.5rem;
+  font: 700 var(--t-11) / 1.3 var(--f-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-align: right;
+}
+
+/* ---- Hardware, the settings: the tabs stay put, the pane under them scrolls with the shell's soft edge */
+:root[data-look='v3'] .jx3.cnr.jx-hw .s3-tray[data-step='3'] .s3-body { overflow: hidden; }
+:root[data-look='v3'] .jx3.cnr .cnr-folder { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-10); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  padding: var(--sp-4);
+  margin: calc(var(--sp-4) * -1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+  --cnr-fade-t: 0rem;
+  --cnr-fade-b: 0rem;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, currentColor var(--cnr-fade-t), currentColor calc(100% - var(--cnr-fade-b)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, currentColor var(--cnr-fade-t), currentColor calc(100% - var(--cnr-fade-b)), transparent 100%);
+}
+:root[data-look='v3'] .jx3.cnr .cnr-pane[data-more-up='1'] { --cnr-fade-t: 1.5rem; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane[data-more-down='1'] { --cnr-fade-b: 1.5rem; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane > * { flex: none; min-width: 0; }
+
+/* the folder tabs: the kit's soft segmented look, no hairline: a pressed channel, the chosen tab raised */
+:root[data-look='v3'] .jx3.cnr .cnr-tabs { flex: none; display: flex; flex-wrap: nowrap; align-self: stretch; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--rad-key); background: var(--c-lock); box-shadow: var(--sh-press); }
+:root[data-look='v3'] .jx3.cnr .cnr-tabs .jx-tab { flex: 1 1 0; min-width: 0; justify-content: center; padding: 0 var(--sp-8); border: 0; border-radius: calc(var(--rad-key) - 0.25rem); background: transparent; box-shadow: none; color: var(--ink2); font: 600 var(--t-14) / 1.2 var(--f-ui); white-space: normal; text-align: center; }
+:root[data-look='v3'] .jx3.cnr .cnr-tabs .jx-tab:hover { color: var(--ink); }
+:root[data-look='v3'] .jx3.cnr .cnr-tabs .jx-tab[aria-selected='true'] { background: var(--raised); box-shadow: var(--sh-raise); color: var(--ink); }
+:root[data-look='v3'] .jx3.cnr .cnr-tabs .jx-tab:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+
+/* the classic cards inside the pane: one column, every control inside the pane's width, labels that wrap */
+:root[data-look='v3'] .jx3.cnr .cnr-pane .jx-classic,
+:root[data-look='v3'] .jx3.cnr .cnr-pane .jx-classic * { max-inline-size: 100%; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .card { margin: 0; padding: var(--sp-4) 0; background: transparent; box-shadow: none; border: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .card-head { flex-wrap: wrap; row-gap: var(--sp-6); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .kv { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .kv > :nth-child(even) { text-align: left; margin-block-end: var(--sp-6); overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane select.field { inline-size: 100%; min-width: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .board-ip { flex-wrap: wrap; row-gap: var(--sp-6); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .board-ip .field { flex: 1 1 12rem; min-width: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .btn { white-space: normal; text-align: left; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .firmware-tabs { flex-wrap: wrap; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .firmware-body { grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .cfg-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .cfg-label b { overflow-wrap: anywhere; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .cfg-readonly,
+:root[data-look='v3'] .jx3.cnr .cnr-pane .cfg-actions .mono { overflow-wrap: anywhere; margin-inline-start: 0; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .src-code { max-block-size: 24rem; overflow: auto; }
+/* the pin map: the name and its lamp on the left, the pin and the test key beside them (its phone layout, at every width here) */
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-list { grid-template-columns: minmax(0, 1fr); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-row { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--sp-10); row-gap: 0; padding: var(--sp-4); }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-name { grid-column: 1; grid-row: 1; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-row .k-lamp { grid-column: 1; grid-row: 2; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-pin,
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-row .ww-field { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-row > :last-child { grid-column: 3; grid-row: 1 / 3; align-self: center; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
+/* the test key's reason under it, not beside it: beside it, it took 120 px and left the relay's name 100 px (pass 1) */
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pp-row .ww-reason { max-inline-size: 8rem; text-align: right; }
+/* a status pill of the classic cards: the kit's tag chip (a pressed well and ink), not a tinted capsule */
+:root[data-look='v3'] .jx3.cnr .cnr-pane .pill { background: var(--c-lock); box-shadow: var(--sh-press); color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- the phone: the first tray grows in the canvas (the shell's rule), the sheets scroll their own body, and the settings pane
+   flows in its sheet (a sheet has no fixed height for a second scroller to fill) */
+@media (max-width: 700px) {
+  :root[data-look='v3'] .jx3.cnr .s3-tray[data-step='1'] .s3-body { overflow: visible; }
+  :root[data-look='v3'] .jx3.cnr .s3-tray[data-sheet='open'] .s3-body,
+  :root[data-look='v3'] .jx3.cnr.jx-hw .s3-tray[data-step='3'][data-sheet='open'] .s3-body { overflow-x: hidden; overflow-y: auto; }
+  :root[data-look='v3'] .jx3.cnr .cnr-folder,
+  :root[data-look='v3'] .jx3.cnr .cnr-pane { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+}
+
+/* ---- motion: the route rows lift and sink like a key; reduced motion and the calm setting keep the state change, instantly */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row { transition: none; }
+  :root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row:hover { transform: none; }
+}
+:root[data-look='v3'][data-motion='calm'] .jx3.cnr .cnr-rt button.cnr-row { transition: none; }
+
+/* ---- forced colours: the system draws the edges the shadows drew */
+@media (forced-colors: active) {
+  :root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row { border: 1px solid CanvasText; }
+  :root[data-look='v3'] .jx3.cnr .cnr-rt button.cnr-row[data-state='planned'] { border-style: dashed; }
+  :root[data-look='v3'] .jx3.cnr .cnr-tabs .jx-tab[aria-selected='true'] { border: 1px solid CanvasText; }
+}

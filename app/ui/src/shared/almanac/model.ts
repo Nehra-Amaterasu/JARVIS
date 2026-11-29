@@ -111,12 +111,43 @@ export function cellView(date: string, day: DayData | undefined, exam: Exam | un
     const noun = m.count == null ? NOUN[m.kind][0] : nounOf(m.kind, m.count)
     parts.push(m.count == null ? `${noun}, ${lampWord(m.state)}` : `${m.count} ${noun}${m.done ? '' : ' planned'}`)
   }
-  if (exam) parts.push(`exam: ${exam.label}`)
+  if (exam) parts.push(`${exam.kind === 'deadline' ? 'deadline' : 'exam'}: ${exam.label}`)
   let text: string
   if (!day && !exam) text = 'no record read'
   else if (parts.length === 0) text = day && showsNumber(day.state) ? 'nothing logged' : `no figure, ${lampWord(day?.state ?? 'waiting')}`
   else text = parts.join(', ')
-  return { date, marks, dots: strip ? strip.dots : null, more: strip ? strip.more : false, rest, text }
+  return { date, marks, dots: strip ? strip.dots : null, more: strip ? strip.more : false, rest, text, say: cellWords(marks, exam, rest, live ? day!.minutes! : null) }
+}
+
+/** "70 m", "1 h 10 m", "2 h". */
+const shortMinutes = (m: number): string => {
+  const h = Math.floor(m / 60)
+  const r = Math.round(m % 60)
+  return h && r ? `${h} h ${r} m` : h ? `${h} h` : `${r} m`
+}
+
+/**
+ * The words a cell shows, most important first (package W, 30 Nov). An exam or a deadline is named; done and planned are counted
+ * across kinds ("2 done", "3 planned"), the minutes ride with the done count; a planned mark of a source that has no figure yet is
+ * said "planned" with no number. Classroom marks are the exam line, so they are not counted again as planned.
+ */
+export function cellWords(marks: CellView['marks'], exam: Exam | undefined, rest: boolean, minutes: number | null): CellView['say'] {
+  const say: CellView['say'] = []
+  // `short` is the phone cell's word (a 46 px cell holds about six letters of 11 px type): "Exam", "Due", "2 done", "3 to do"
+  if (exam) {
+    const dl = exam.kind === 'deadline'
+    say.push({ kind: dl ? 'deadline' : 'exam', text: `${dl ? 'Deadline' : 'Exam'}: ${exam.label}`, short: dl ? 'Due' : 'Exam' })
+  }
+  const counted = marks.filter((m) => m.kind !== 'classroom' && m.kind !== 'rest')
+  const done = counted.filter((m) => m.done && m.count != null).reduce((s, m) => s + (m.count ?? 0), 0)
+  const planned = counted.filter((m) => !m.done && m.count != null).reduce((s, m) => s + (m.count ?? 0), 0)
+  const pending = counted.some((m) => m.count == null)
+  if (done) say.push({ kind: 'done', text: `${done} done${minutes && minutes > 0 ? ` · ${shortMinutes(minutes)}` : ''}`, short: `${done} done` })
+  else if (minutes && minutes > 0) say.push({ kind: 'done', text: shortMinutes(minutes), short: shortMinutes(minutes) })
+  if (planned) say.push({ kind: 'planned', text: `${planned} planned`, short: `${planned} to do` })
+  else if (pending && !done) say.push({ kind: 'pending', text: 'planned', short: 'to do' })
+  if (rest) say.push({ kind: 'rest', text: 'Rest', short: 'Rest' })
+  return say
 }
 
 // ------------------------------------------------------------------------------------------------ the reading

@@ -58,6 +58,35 @@
 .wk[data-form='phone'] .wk-day-head { min-height: 28px; }
 .wk[data-form='phone'] .wk-block { min-height: 48px; }
 
+/* ---- package W (30 Nov): the week as a plan to read and edit ----
+   A day head says what it holds in words ("2 done · 3 planned"), so a day is read without counting marks; past days are quieter in
+   ink, never hidden; a row read from the kept log or the weekly schedule carries its source; the picked row wears the focus ring. */
+/* the head never shrinks under its words: in a column of fixed height a shrinking head let the first block draw over its summary */
+.wk-day-head { flex: none; flex-wrap: wrap; row-gap: 0; }
+.wk-day > .wk-well { flex: 1 1 auto; min-height: 0; }
+.wk-day-when { font: 600 11px/16px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-1); }
+.wk-sum { flex: 1 1 100%; min-width: 0; font: 400 11px/14px var(--font-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+.wk-day[data-past] .wk-day-num, .wk-day[data-past] .wk-day-name { color: var(--ink-2); }
+.wk-block[data-past] { opacity: .78; }
+.wk-block[data-picked='true'] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.wk-block:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.wk-empty { margin: 0; font: 400 12px/16px var(--font-ui); color: var(--ink-2); padding: var(--space-1); }
+.wk-empty-week { padding: var(--space-2) var(--space-1); }
+.wk-noroute { margin: 0; font: 400 12px/16px var(--font-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+.wk-where { margin: 0; flex: 1 1 14rem; min-width: 0; font: 500 12px/16px var(--font-ui); color: var(--ink-1); overflow-wrap: anywhere; }
+/* the older frame's desk canvas has no scroll of its own (l03-day): with the add line and the not-kept line above it the week took 4 px
+   more than the 664 px canvas, so the week grid scrolls inside its own well instead of the page */
+.wk[data-form='desk'] .wk-main { grid-template-rows: minmax(0, 1fr); }
+.wk[data-form='desk'] .wk-main > .wk-left { align-self: stretch; }
+.wk[data-form='desk'] .wk-left { min-height: 0; }
+.wk[data-form='desk'] .wk-frame { flex: 1 1 auto; min-height: 0; }
+.wk[data-form='desk'] .wk-week { overflow-y: auto; }
+.wk-edit { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
+/* the list form (the phone and a narrow tray): every day, one under another, so the whole week is read by scrolling, not by choosing */
+.wk[data-form='phone'] .wk-day { padding: var(--space-2); }
+.wk[data-form='phone'] .wk-sum { flex: 1 1 auto; text-align: right; }
+.wk[data-form='phone'] .wk-day-head { flex-wrap: nowrap; }
+
 /* ---- the side: the rack and the ledger ---- */
 .wk-side { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .wk-side > .dy-cell { flex: none; }

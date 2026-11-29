@@ -55,6 +55,16 @@
 .alm-skel { display: inline-flex; align-items: center; gap: 4px; height: 14px; }
 .alm-skel i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-3); opacity: .55; }
 
+/* the words of a day (package W, 30 Nov; the v3 Month): what the day holds, most important first, read in monochrome. An exam or a
+   deadline is the heaviest line, a count of done work the next, planned the quietest. No hue: the weight and the word carry it. */
+.alm-say { display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0; width: 100%; }
+.alm-say-line { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 11px/14px var(--font-ui); color: var(--ink-2); }
+.alm-say-line[data-say='exam'], .alm-say-line[data-say='deadline'] { font-weight: 700; color: var(--ink-1); }
+.alm-say-line[data-say='done'] { font-weight: 600; color: var(--ink-1); }
+.alm-cell[data-inmonth='false'] .alm-say-line { font-weight: 400; color: var(--ink-2); }
+.alm[data-form='phone'] .alm-say-line { font-size: 0.6875rem; line-height: 0.8125rem; text-align: center; letter-spacing: -.01em; }
+.alm[data-form='phone'] .alm-cell:has(.alm-say) { justify-content: flex-start; padding-top: var(--space-1); }
+
 /* the 12 px strip under the grid: the weekday rhythm, still */
 .alm-rhythm { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); height: 12px; margin-top: var(--space-3); }
 .alm-rhythm span { display: flex; align-items: center; justify-content: center; }

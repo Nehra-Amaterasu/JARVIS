@@ -6,7 +6,7 @@ import type { GalleryEntryX } from '../types'
 
 const merged = 'L03, 19 Nov 2026'
 
-type StateId = 'week' | 'week-move' | 'week-waiting' | 'week-stale' | 'body' | 'body-waiting' | 'ledger' | 'close' | 'close-return' | 'close-plan' | 'week-phone' | 'body-phone' | 'close-phone'
+type StateId = 'week' | 'week-move' | 'week-waiting' | 'week-stale' | 'body' | 'body-waiting' | 'ledger' | 'close' | 'close-return' | 'close-plan' | 'week-phone' | 'body-phone' | 'close-phone' | 'week-edit'
 const State: ComponentType<{ state: StateId }> | null = import.meta.env.VITE_PRODUCT !== 'jarvis'
   ? lazy(() => import('../../ww/day/week/gallery').then((m) => ({ default: m.L03State })))
   : null
@@ -37,6 +37,8 @@ const entries: GalleryEntryX[] = [
       { label: 'Week, phone 390 px', node: node('week-phone') },
       { label: 'Body, phone 390 px', node: node('body-phone') },
       { label: 'Close, phone 390 px', node: node('close-phone') },
+      // package W, 30 Nov: the week with what the plan engine kept and the weekly schedule, on a port that takes new rows (the day-plan route the engine does not have yet)
+      { label: 'Week, kept rows and the schedule, editable (simulated)', node: node('week-edit') },
     ],
   },
 ]

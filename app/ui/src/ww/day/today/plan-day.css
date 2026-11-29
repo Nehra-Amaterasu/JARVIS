@@ -1,0 +1,36 @@
+/* The Plan the day sheet (package W, 30 Nov): three plain sections in the order the day is planned (fixed, planned, add) and the one
+   key, Done, held at the foot of the sheet while the sections scroll above it. No card inside the sheet, no tint: rows sit on the
+   sheet's own surface, a section is told by its numbered title. Tokens by name only. */
+.pday { display: flex; flex-direction: column; min-height: 100%; gap: 0; }
+.pday-scroll { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); padding-bottom: var(--space-3); min-width: 0; }
+.pday-sec { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.pday-head { display: flex; align-items: center; gap: var(--space-2); min-height: 1.5rem; }
+.pday-title { margin: 0; display: inline-flex; align-items: center; gap: var(--space-2); font: 600 11px/16px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-1); }
+.pday-n { font: 600 12px/16px var(--font-mono); color: var(--ink-2); }
+.pday-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pday-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.pday-row { min-height: 2.5rem; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); padding: 0 var(--space-2); border-radius: var(--r-key); background: var(--surface-sunk); }
+.pday-row[data-status='present'] { background: var(--surface-ground); }
+.pday-time { font: 500 12px/16px var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pday-what { min-width: 0; font: 500 14px/20px var(--font-ui); color: var(--ink-1); overflow-wrap: anywhere; }
+.pday-meta { font: 400 12px/16px var(--font-ui); color: var(--ink-2); text-align: right; }
+.pday-quiet { margin: 0; font: 400 13px/18px var(--font-ui); color: var(--ink-2); }
+.pday-log { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* the quest card sits in the section's column without its own face: one surface, the sheet's */
+.pday-quest .ww-card { background: transparent; box-shadow: none; border: 0; padding: 0; }
+.pday-quest .ww-life-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: var(--space-2); }
+/* the one key: pinned to the foot of the sheet's scroller, on the sheet's own opaque surface, so it is on screen at every height */
+/* the sheet body pads its foot by 1.5rem (clay.css); the foot sits on that padding (bottom: -1.5rem) and fills it, so no row shows
+   under the key while the sections scroll */
+.pday-foot { position: sticky; bottom: -1.5rem; z-index: 1; display: flex; justify-content: flex-end; margin-bottom: -1.5rem; padding: var(--space-3) 0 1.5rem; background: var(--surface-raised, Canvas); }
+.pday-done { min-width: 8rem; min-height: 48px; }
+@media (max-width: 700px) {
+  .pday-row { grid-template-columns: 5rem minmax(0, 1fr); }
+  .pday-row .pday-meta { grid-column: 2; text-align: left; }
+  .pday-log .pday-row { grid-template-columns: 4rem minmax(0, 1fr) auto; }
+  .pday-done { flex: 1; }
+}
+@media (forced-colors: active) {
+  .pday-row { border: 1px solid CanvasText; }
+  .pday-foot { background: Canvas; border-top: 1px solid CanvasText; }
+}

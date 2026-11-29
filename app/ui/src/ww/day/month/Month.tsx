@@ -11,7 +11,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, IconButton, Lamp, NO_VALUE, Popover, Segmented } from '../../../shared/kit'
 import {
   Almanac, DayMark, KINDS, MarksLegend, SHAPES, addDays, addMonths, mergeDays, monthLabel, monthOf, monthReading, pageLamp, shortDate, ymd,
-  type AlmanacMode, type DayData, type Kind,
+  type AlmanacMode, type DayData, type Exam, type Kind,
 } from '../../../shared/almanac'
 import { showsNumber, type LampState } from '../../../shared/lamp'
 import { useLeft } from '../../left/store'
@@ -20,6 +20,9 @@ import { DayDrawer } from '../drawer/DayDrawer'
 import { DAY_PORT, type DayPort, type IntentRow, type LogOp, type PortReply } from '../ports'
 import { FACES } from './faces'
 import { liveDays } from './live'
+import { DayAdd } from '../week/DayAdd'
+import { datedItems, keptDays } from '../week/kept'
+import { WEEK_PLAN } from '../week/plan-store'
 import './month.css'
 import '../v3/day-v3.css'
 import { lookV3Enabled } from '../../../shell/look'
@@ -113,16 +116,26 @@ export interface MonthPageProps {
   initialMarks?: boolean
 }
 
-function useLive(today: string, on: boolean): DayData[] {
+/**
+ * What the existing stores know about the month: the time logs and today's classes (liveDays), the other things the plan engine kept
+ * (contracts finished, learning entries: keptDays, package W), and the dated items, exams from the date sheet and deadlines from the
+ * plan (the port's intake answers WAITING until an adapter supplies it). Each store is read once on open, by its own store.
+ */
+function useLive(today: string, on: boolean): { days: DayData[]; exams: Exam[] } {
   const logs = usePlan((s) => (on ? s.state?.events ?? null : null))
+  const deadlines = usePlan((s) => (on ? s.today?.deadlines ?? null : null))
   const classes = useLeft((s) => (on ? s.classes : null))
+  const papers = useLeft((s) => (on ? s.papers : null))
   useEffect(() => {
     if (!on) return
     const ph = useLeft.getState().phase
     if (Object.values(ph).every((p) => p === 'idle')) void useLeft.getState().load()
+    else if (ph.exams === 'idle') void useLeft.getState().loadSlice('exams')
     if (usePlan.getState().today === null) void usePlan.getState().refresh()
   }, [on])
-  return useMemo(() => (on ? liveDays(today, logs, classes) : []), [on, today, logs, classes])
+  const days = useMemo(() => (on ? mergeDays(liveDays(today, logs, classes), keptDays(logs)) : []), [on, today, logs, classes])
+  const exams = useMemo(() => (on ? datedItems(papers, deadlines) : []), [on, papers, deadlines])
+  return { days, exams }
 }
 
 const KIND_SET = new Set<Kind>(KINDS)
@@ -159,13 +172,16 @@ export function MonthPage({ port = DAY_PORT, today: fixedToday, live = false, fo
   const gcalReply = useRead(`g:${key}`, () => port.gcal(month))
   const intakeReply = useRead(`i:${key}`, () => port.intake(month))
   const intentsReply = useRead(`n:${today}:${version}`, () => port.intents({ from: today, to: addDays(today, 90) }))
-  const liveList = useLive(today, live)
+  const { days: liveList, exams: storeExams } = useLive(today, live)
 
   const days = useMemo(
     () => mergeDays(monthReply?.data, liveList, gcalReply?.data),
     [monthReply, liveList, gcalReply],
   )
-  const exams = intakeReply?.data ?? undefined
+  // the port's dated items when it has them; else the exams and deadlines the stores already hold
+  const exams = intakeReply && showsNumber(intakeReply.state) && intakeReply.data ? intakeReply.data : storeExams.length ? storeExams : intakeReply?.data ?? undefined
+  // the add line follows the day last opened, else today (package W: one field and Enter, no menu)
+  const [addDate, setAddDate] = useState(today)
   const pageState: LampState = pageLamp(days, monthReply ? [monthReply.state] : [])
   const reading = useMemo(() => monthReading(days, within, kindsOn, exams ?? []), [days, within, kindsOn, exams])
 
@@ -240,7 +256,10 @@ export function MonthPage({ port = DAY_PORT, today: fixedToday, live = false, fo
   <div className="mo-main" ref={slide}>
     <Almanac
       mode={mode} days={days} exams={exams} month={month} today={today} state={pageState} selected={drawer} kindsOn={kindsOn} form={form}
-      onPick={(d) => { setMenu(null); setDrawer(d) }}
+      // the tray is under 700 px at 1366, so the grid takes its compact form; a cell there is still about 85 px wide and holds the
+      // full words ("Exam: <paper>", "2 done · 45 m"). The short words are for a phone window, where a cell is about 46 px.
+      words={v3 ? (typeof window !== 'undefined' && window.innerWidth < 700 ? 'short' : 'long') : undefined}
+      onPick={(d) => { setMenu(null); setDrawer(d); setAddDate(d) }}
       onMonth={step}
       onMode={onMode}
       onToday={goToday}
@@ -338,7 +357,12 @@ export function MonthPage({ port = DAY_PORT, today: fixedToday, live = false, fo
           }}
           second={{
             job: 'AHEAD', peek: { name: 'Ahead', lamp: intentsReply ? intentsReply.state : 'waiting', note: nextIntents.length === 0 ? 'nothing due soon' : undefined },
-            children: <div className="tv3"><div className="mo-side" aria-label="Ahead">{intents_}{faces_}{note && <p className="mo-note" role="status">{note}</p>}</div></div>,
+            children: (
+              <div className="tv3">
+                <DayAdd store={WEEK_PLAN} dates={[addDate]} date={addDate} today={today} onSaved={refresh} />
+                <div className="mo-side" aria-label="Ahead">{intents_}{faces_}{note && <p className="mo-note" role="status">{note}</p>}</div>
+              </div>
+            ),
           }}
           third={{
             job: 'READING', peek: { name: 'Reading', lamp: pageState },

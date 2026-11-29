@@ -14,6 +14,6 @@ export type { MarksLegendProps } from './MarksLegend'
 export { KINDS, SHAPES, SHAPE_NAMES, shapeOf } from './types'
 export type { AlmanacMode, CellView, DayData, Exam, Kind, MarkData, ShapeName, ShapeSpec } from './types'
 export {
-  addDays, addMonths, cellView, dotsFor, levelOf, longDate, mergeDays, monthGrid, monthLabel, monthName, monthOf, monthReading, nextFocus, pageLamp, parseYmd, shortDate, yearColumns, ymd,
+  addDays, addMonths, cellView, cellWords, dotsFor, levelOf, longDate, mergeDays, monthGrid, monthLabel, monthName, monthOf, monthReading, nextFocus, pageLamp, parseYmd, shortDate, yearColumns, ymd,
 } from './model'
 export type { KindCount, MonthReading } from './model'

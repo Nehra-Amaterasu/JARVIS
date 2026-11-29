@@ -22,6 +22,9 @@ export interface DayCellProps {
   waiting?: boolean
   onPick: (date: string) => void
   buttonRef?: Ref<HTMLButtonElement>
+  /** Say what the day holds in words ("Exam: …", "2 done · 70 m", "3 planned") instead of drawing kind marks: the v3 Month (package W).
+   *  'short' forces the phone's short words ("Exam", "2 done", "3 to do"), 'long' the full ones; true follows the form. */
+  words?: boolean | 'short' | 'long'
 }
 
 /** A ring of 12 dots round today's numeral: the stipple ring of 20.6.1, still. */
@@ -36,8 +39,9 @@ function TodayRing() {
   )
 }
 
-function DayCellBase({ date, view, inMonth = true, today, selected, stop, form = 'desk', waiting, onPick, buttonRef }: DayCellProps) {
+function DayCellBase({ date, view, inMonth = true, today, selected, stop, form = 'desk', waiting, onPick, buttonRef, words }: DayCellProps) {
   const phone = form === 'phone'
+  const short = words === 'short' || (words === true && phone)
   const shown = phone ? view.marks.slice(0, 1) : view.marks.slice(0, 4)
   const plannedOnly = view.marks.length > 0 && view.marks.every((m) => !m.done)
   const empty = view.marks.length === 0 && !view.rest
@@ -66,7 +70,16 @@ function DayCellBase({ date, view, inMonth = true, today, selected, stop, form =
         {today && <TodayRing />}
         <span className="alm-d">{Number(date.slice(8, 10))}</span>
       </span>
-      {view.rest && !phone && <span className="alm-rest" aria-hidden="true">Rest</span>}
+      {view.rest && !phone && !words && <span className="alm-rest" aria-hidden="true">Rest</span>}
+      {words ? (
+        // the words of the day, most important first: two lines on the desk, the first on the phone with a plus when there is more;
+        // the whole sentence is the button's name, so a screen reader hears it all
+        <span className="alm-say" aria-hidden="true">
+          {/* two lines fit a phone cell (52 px), three a desk cell: the last line becomes "+N" when the day holds more */}
+          {view.say.slice(0, short && view.say.length > 2 ? 1 : 2).map((s) => <span key={s.kind} className="alm-say-line" data-say={s.kind}>{short ? s.short : s.text}</span>)}
+          {view.say.length > 2 && <span className="alm-say-line" data-say="more">+{view.say.length - (short ? 1 : 2)}</span>}
+        </span>
+      ) : (
       <span className="alm-base" aria-hidden="true">
         {waiting && empty ? <span className="alm-skel"><i /><i /><i /></span> : (
           <>
@@ -78,6 +91,7 @@ function DayCellBase({ date, view, inMonth = true, today, selected, stop, form =
           </>
         )}
       </span>
+      )}
     </button>
   )
 }

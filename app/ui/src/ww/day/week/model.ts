@@ -41,6 +41,10 @@ export interface WeekBlock {
   minutes?: number
   /** Only a planned block that came through the port can be moved: the port knows its id. */
   movable: boolean
+  /** Where the row was read: the Day port, what the plan engine kept (an event), or the weekly schedule. Absent = the port or a store. */
+  source?: 'kept' | 'schedule'
+  /** A schedule row on a day already gone: said "was planned", never a word of failure. */
+  past?: boolean
 }
 
 const hhmm = (t: string | null): number => {

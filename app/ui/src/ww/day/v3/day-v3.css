@@ -30,6 +30,7 @@
 :root[data-look='v3'] .tv3-line { margin: 0; font-family: var(--font-ui); font-size: 1.625rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); overflow-wrap: anywhere; }
 :root[data-look='v3'] .tv3-why { margin: 0; font-size: 0.8125rem; line-height: 1.25rem; color: var(--ink2); overflow-wrap: anywhere; }
 :root[data-look='v3'] .tv3-start { width: 100%; min-height: 3rem; margin-top: var(--space-1); }
+:root[data-look='v3'] .tv3-first .tv3-add { flex: none; }
 :root[data-look='v3'] .tv3-dial { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
 :root[data-look='v3'] .tv3-dial .td-arc { margin: 0 auto; }
 :root[data-look='v3'] .tv3-second { gap: var(--space-3); }
@@ -53,22 +54,24 @@
 :root[data-look='v3'] .tv3-plan .wk-week { overflow-y: auto; scrollbar-width: thin; }
 :root[data-look='v3'] .tv3-plan .wk-foot { flex: none; flex-wrap: wrap; gap: var(--space-2); }
 :root[data-look='v3'] .tv3-plan .dy-primary { min-height: 3rem; }
-/* the seven day chips of the narrow form (not gated on the v3 look since 27 Nov: the older frame draws the same strip and showed it unstyled, 20 px tall): 44 px each, a raised key, today's ink mark under its date */
-.wk-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 0.125rem; } /* the older frame's phone box is 272 px: seven 44 px keys do not fit, so they wrap (l03-day, 27 Nov) */
-:root[data-look='v3'] .wk-strip { grid-template-columns: repeat(7, minmax(44px, 1fr)); }
-.wk-chip {
-  min-width: 44px; min-height: 44px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
-  border: 0; border-radius: var(--r-key); background: var(--surface-raised); box-shadow: var(--elev-raised); color: var(--ink-1); cursor: pointer;
-  font: var(--type-small);
-}
-.wk-chip[aria-pressed='true'] { background: var(--surface-sunk); box-shadow: var(--elev-pressed); }
-.wk-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.wk-chip-name { font-size: 0.6875rem; line-height: 0.875rem; color: var(--ink-2); }
-.wk-chip-num { font-size: 0.8125rem; line-height: 1rem; }
-.wk-chip-dot { width: 0.25rem; height: 0.25rem; border-radius: 50%; background: transparent; }
-.wk-chip-dot[data-on='true'] { background: var(--ink-1); }
-.wk-chip[data-today='true'] .wk-chip-num { text-decoration: underline; }
+/* (30 Nov, package W) the seven day chips of the narrow form are gone: the narrow form now lists every day one under another, because
+   one day at a time behind seven chips was what made the week "look empty" */
 :root[data-look='v3'] .wk[data-v3] .wk-slot { min-height: 3rem; }
+/* the MARGINS tray is about 250 px wide at 1366: a row stacks its name, its meter and its words, so no name breaks inside a word
+   (beside the 130 px words column the names broke as "Fixtur / e subje / ct 1") */
+:root[data-look='v3'] .wk[data-v3] .wk-margin { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'name' 'dots' 'text'; row-gap: 0.125rem; padding: var(--space-2); }
+:root[data-look='v3'] .wk[data-v3] .wk-margin-text { text-align: left; max-width: none; }
+/* a free slot in the 250 px TIMETABLE tray: its words on one line, the times under them ("free 1 h 5 / m" broke inside the words) */
+:root[data-look='v3'] .wk[data-v3] .wk-free { flex-wrap: wrap; justify-content: flex-start; column-gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+:root[data-look='v3'] .wk[data-v3] .wk-free-label { white-space: nowrap; }
+/* the head keeps the week keys on the title's line (they wrapped under it and took 56 px from the seven columns at 1366) */
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .tv3-plan .dy-head { flex-wrap: nowrap; align-items: flex-start; }
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .tv3-plan .dy-head-text { flex: 1 1 auto; }
+/* the seven columns are about 100 px wide at 1366: a block is time and two lines of text, its word under them */
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .wk-week { gap: var(--space-1); padding: var(--space-1); }
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .wk-block { padding: var(--space-1) var(--space-2); gap: var(--space-1); }
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .wk-block > svg { display: none; }
+:root[data-look='v3'] .wk[data-v3][data-form='desk'] .wk-block-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* the move keys are 44 px targets */
 :root[data-look='v3'] .wk[data-v3] .wk-movekeys button { min-height: 44px; }
 :root[data-look='v3'] .wk[data-v3] .wk-day[data-date] .wk-block { min-height: 44px; }

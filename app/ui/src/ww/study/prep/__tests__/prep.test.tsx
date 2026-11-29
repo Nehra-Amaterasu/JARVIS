@@ -54,9 +54,11 @@ function fake(s: Script = {}) {
     runStatus: vi.fn(async () => { calls.push('runStatus'); return runs[Math.min(runI++, runs.length - 1)] }),
     runStop: vi.fn(async () => { calls.push('runStop'); return rep('waiting', 'Stopping after the batch or paper in hand.', JOB()) }),
     setRole: vi.fn(),
+    loosePapers: vi.fn(async () => { calls.push('loosePapers'); return rep('live', '4 papers on file.', []) }),
+    setSubject: vi.fn(async (id, sid) => { calls.push(`setSubject ${id} ${sid}`); return rep('live', 'Paper updated.', { id, subject: sid }) }),
     abortAll: vi.fn(),
   }
-  return { client, calls, writes: () => calls.filter((c) => /^(setModel|subjects apply=true|reread apply=true|tags .* apply=true|setPolicy|accept|unaccept|runStart|runStop)/.test(c)) }
+  return { client, calls, writes: () => calls.filter((c) => /^(setModel|subjects apply=true|reread apply=true|tags .* apply=true|setPolicy|accept|unaccept|runStart|runStop|setSubject|setRole)/.test(c)) }
 }
 async function open(f: ReturnType<typeof fake>) {
   m = mount(<PrepFace client={f.client} pollMs={2500} papers={[{ id: 'p-1', year: 2024, label: 'Invented', examAt: null, questions: 3, reviewed: 0, pages: 2, subject: 'fixture-signals' }]} />)
@@ -66,10 +68,11 @@ const switchOf = (label: string) => qa('[role="switch"]').find((s) => (s.getAttr
 const key = (k: string) => q(`[data-key="${k}"]`)
 
 describe('WHERE IT STANDS', () => {
-  it('reads four routes on mount and writes nothing', async () => {
+  // six since 28 Nov (L1): the list of papers without a subject adds R-01 and R-66's rules-only look, which writes nothing (apply false)
+  it('reads six routes on mount and writes nothing', async () => {
     const f = fake()
     await open(f)
-    expect(f.calls.sort()).toEqual(['counts', 'model', 'policy', 'runStatus'])
+    expect(f.calls.sort()).toEqual(['counts', 'loosePapers', 'model', 'policy', 'runStatus', 'subjects apply=false model=false'])
     expect(f.writes()).toEqual([])
   })
   it('one sentence from the counts alone, the engine reason beside its word, every count with the state word', async () => {

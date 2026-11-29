@@ -182,13 +182,16 @@
   const roleGroup = (el) => el.closest('[role="radiogroup"], [role="tablist"], [role="listbox"], [role="toolbar"], [role="group"]')
   const tabPrep = () => {
     window.__bnSeen = new Set()
+    window.__bnEnded = false
     addEventListener('focusin', (e) => e.target && e.target.dataset && e.target.dataset.bnId && window.__bnSeen.add(e.target.dataset.bnId))
+    // focus leaving the page's last stop is remembered here, so the walk may ask "at the end?" every few presses and still not miss it
+    addEventListener('focusout', (e) => { if (!e.relatedTarget && window.__bnSeen.size > 0) window.__bnEnded = true })
     document.querySelectorAll(INTERACTIVE).forEach(idOf)
     ;(document.activeElement || document.body).blur?.()
     return document.querySelectorAll(INTERACTIVE).length
   }
   // true once focus has left the page's last stop (back to <body>), after at least one stop was taken
-  const tabAtEnd = () => window.__bnSeen.size > 0 && (document.activeElement === document.body || !document.activeElement)
+  const tabAtEnd = () => window.__bnEnded || (window.__bnSeen.size > 0 && (document.activeElement === document.body || !document.activeElement))
   const tabResult = () => {
     const out = {}
     const seen = window.__bnSeen

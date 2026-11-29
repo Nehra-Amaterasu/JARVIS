@@ -383,6 +383,14 @@
   border-radius: var(--radius-control);
   background: var(--btn-quiet-bg);
 }
+/* the harvester's manifest (R-43) and the drop-in (R-45): one soft row a file, the same ground as a paper of the listing */
+.su-hm { display: grid; gap: var(--space-2); margin-block-start: var(--space-4); }
+.su-hm-items { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.su-hm-items > li { display: grid; gap: 0; min-inline-size: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--btn-quiet-bg); overflow-wrap: anywhere; }
+.su-hm-drop { display: grid; gap: var(--space-2); justify-items: start; }
+.su-hm-drop > .ww-field { justify-self: stretch; }
+/* the older frame draws kit fields 40 px tall; a field he types a path into is a 44 px target (the package rule), so it says so here */
+.su-hm-drop input { min-block-size: 44px; }
 .su-ps-item-text {
   display: grid;
   flex: 1 1 14rem;

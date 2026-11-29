@@ -42,3 +42,13 @@ export interface SpecimenBox { w: number; h: number; phone: boolean }
 const BoxCtx = createContext<SpecimenBox>({ w: 560, h: 552, phone: false })
 export const SpecimenBoxProvider = BoxCtx.Provider
 export const useSpecimenBox = (): SpecimenBox => useContext(BoxCtx)
+
+/**
+ * Where a callout plate stands: 'margin' is the older frame's desk, where each plate gets a fixed slot on the leader margin (the
+ * Counters slot measured 106 px at 1366 x 768, its body 48 px); 'card' is everywhere else (the phone form and the v3 tray), where a
+ * plate is as tall as its content.
+ */
+export type PlateForm = 'margin' | 'card'
+const PlateFormCtx = createContext<PlateForm>('card')
+export const PlateFormProvider = PlateFormCtx.Provider
+export const usePlateForm = (): PlateForm => useContext(PlateFormCtx)

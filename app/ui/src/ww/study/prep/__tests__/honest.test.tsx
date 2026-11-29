@@ -102,7 +102,7 @@ describe('the paper desk under v3', () => {
     expect(q('[data-key="pose-drop"]')).toBeTruthy()
   })
   it('papers, none accepted: "Open Prepare" opens the Prepare face', async () => {
-    m = mount(<PaperDesk data={desk([paper()], [Q()])} prep={{ ...prep, counts: vi.fn(async () => rep('waiting', 'x', null)), model: vi.fn(async () => rep('waiting', 'x', null)), policy: vi.fn(async () => rep('waiting', 'x', null)), runStatus: vi.fn(async () => rep('waiting', 'No preparation run yet.', null)), abortAll: vi.fn() } as unknown as PrepClient} />)
+    m = mount(<PaperDesk data={desk([paper()], [Q()])} prep={{ ...prep, counts: vi.fn(async () => rep('waiting', 'x', null)), model: vi.fn(async () => rep('waiting', 'x', null)), policy: vi.fn(async () => rep('waiting', 'x', null)), runStatus: vi.fn(async () => rep('waiting', 'No preparation run yet.', null)), loosePapers: vi.fn(async () => rep('waiting', 'x', [])), subjects: vi.fn(async () => rep('waiting', 'x', null)), abortAll: vi.fn() } as unknown as PrepClient} />)
     await settle()
     expect(q('[data-pose="unready"]')!.textContent).toContain(EMPTY_UNREADY)
     await click(q('[data-key="pose-prepare"]'))

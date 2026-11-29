@@ -276,7 +276,9 @@ async function measure(page: Page, at: string, problems: string[]) {
   })
   for (const p of r) problems.push(`${at}: ${p}`)
 }
-const writes = (m: Mock) => m.calls.filter((c) => !c.startsWith('GET '))
+// a step asked with apply false writes nothing (R-66 to R-68, plan 9.0 of 28 Nov); since 28 Nov (L1) the face asks R-66 so on opening,
+// for the rules' suggestions on the papers without a subject, so such a call is a read here, as the engine defines it
+const writes = (m: Mock) => m.calls.filter((c) => !c.startsWith('GET ') && !/^POST \/prep\/(subjects|reread|tags) \{"apply":false[,}]/.test(c))
 
 async function openPrepare(page: Page) {
   // the face switch heads the first tray on every face of the desk

@@ -61,9 +61,16 @@ const readouts = (page: Page) => page.evaluate(() => [...document.querySelectorA
 const orphans = (page: Page) => page.evaluate(() => { const z = Number(getComputedStyle(document.querySelector('.t2-gallery-box') ?? document.body).zoom) || 1; return [...document.querySelectorAll<HTMLElement>('.t2 p, .t2-sub, .t2-note')].filter((p) => getComputedStyle(p).visibility !== 'hidden' && p.getClientRects().length > 0 && !p.closest('[aria-hidden="true"]') && !p.classList.contains('t2-ruler')).flatMap((p) => {
   const range = document.createRange()
   range.selectNodeContents(p)
-  const lines = new Map<number, { l: number; r: number }>()
-  for (const q of range.getClientRects()) { if (q.width < 1) continue; const k = Math.round(q.top / 4); const o = lines.get(k); lines.set(k, o ? { l: Math.min(o.l, q.left), r: Math.max(o.r, q.right) } : { l: q.left, r: q.right }) }
-  const rows = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v.r - v.l)
+  // a line is the rects whose vertical centres lie within 6 px of each other (29 Nov: bucketing tops by 4 px split ONE line when a lamp
+  // word sat 1 px lower than its text, 669 and 670 px rounding to two buckets, and called the lamp word an orphaned second line)
+  const lines: { c: number; l: number; r: number }[] = []
+  for (const q of range.getClientRects()) {
+    if (q.width < 1) continue
+    const c = q.top + q.height / 2
+    const o = lines.find((x) => Math.abs(x.c - c) < 6)
+    if (o) { o.l = Math.min(o.l, q.left); o.r = Math.max(o.r, q.right) } else lines.push({ c, l: q.left, r: q.right })
+  }
+  const rows = lines.sort((a, b) => a.c - b.c).map((v) => v.r - v.l)
   return rows.length >= 2 && rows[rows.length - 1] / z < 40 ? [`${(p.textContent ?? '').trim().slice(-30)} (last line ${Math.round(rows[rows.length - 1] / z)}px of ${rows.length})`] : []
 }) })
 

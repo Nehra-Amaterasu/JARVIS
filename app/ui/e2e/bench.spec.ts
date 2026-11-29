@@ -315,10 +315,15 @@ async function tabScan(page: Page): Promise<Scan> {
   const n = (await page.evaluate('window.__bn.tabPrep()')) as number
   await page.mouse.move(0, 0)
   // scrollable regions are Tab stops too, so the budget is generous; stop early once focus has left the page
-  for (let i = 0; i < n * 2 + 30; i++) {
+  // 29 Nov: asking "at the end?" after every press doubled the round trips, and the walk timed out at 180 s even with one worker; the
+  // end is remembered in the page (a focusout to nowhere), so it is asked every 8 presses. Every stop is still recorded by focusin.
+  const t0 = Date.now()
+  let i = 0
+  for (; i < n * 2 + 30; i++) {
     await page.keyboard.press('Tab')
-    if (i > 3 && (await page.evaluate('window.__bn.tabAtEnd()'))) break
+    if (i > 3 && i % 8 === 7 && (await page.evaluate('window.__bn.tabAtEnd()'))) break
   }
+  console.log(`tab walk: ${n} controls, ${i + 1} presses, ${((Date.now() - t0) / 1000).toFixed(1)} s`)
   return (await page.evaluate('window.__bn.tabResult()')) as Scan
 }
 

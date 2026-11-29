@@ -115,6 +115,8 @@ function Marks({ client, subjects, today, awaiting, onSaved }: MarksProps) {
   // a question whose marks are not printed (wave EW11): his own "out of", and whether to keep it as the question's marks (R-58 keep)
   const [outOf, setOutOf] = useState<Record<string, string>>({})
   const [keep, setKeep] = useState<Record<string, boolean>>({})
+  // the minutes he spent on a question, optional (R-58 takes 0 to 600): the ledger prints them beside the marks, never estimated
+  const [mins, setMins] = useState<Record<string, string>>({})
   const [note, setNote] = useState<Note | null>(null)
   const [busy, setBusy] = useState(false)
   // his default is tonight's sheet; an earlier sheet opens only on his press of its key (opening one asks the engine for it)
@@ -144,6 +146,11 @@ function Marks({ client, subjects, today, awaiting, onSaved }: MarksProps) {
       if (t === '') continue
       if (!/^\d+(\.\d+)?$/.test(t)) { setNote({ state: 'fault', text: `Q${it.n}: type the mark as a number, for example 3 or 2.5.` }); return }
       const row: MarkInput = { questionId: it.questionId, got: Number(t) }
+      const mn = (mins[key(it.questionId)] ?? '').trim()
+      if (mn !== '') {
+        if (!/^\d+$/.test(mn) || Number(mn) > 600) { setNote({ state: 'fault', text: `Q${it.n}: type the minutes as a whole number from 0 to 600, or leave them empty.` }); return }
+        row.minutes = Number(mn)
+      }
       if (it.marksNotPrinted) {
         // sent as typed: an empty "out of" goes without it, and the engine's 400 sentence says what is missing (R-58)
         const o = (outOf[key(it.questionId)] ?? (it.mark ? String(it.mark.max) : '')).trim()
@@ -165,6 +172,7 @@ function Marks({ client, subjects, today, awaiting, onSaved }: MarksProps) {
         setTyped((t) => Object.fromEntries(Object.entries(t).filter(mine)))
         setOutOf((t) => Object.fromEntries(Object.entries(t).filter(mine)))
         setKeep((t) => Object.fromEntries(Object.entries(t).filter(mine)))
+        setMins((t) => Object.fromEntries(Object.entries(t).filter(mine)))
         if (today && next.id === today.id) onSaved(next)
         else { setOthers((o) => ({ ...o, [next.id]: next })); onSaved(null) }
         setNote({ state: 'live', text: `${r.reason} Marked by ${r.data.markedBy || 'you'}; kept as you typed them.` })
@@ -194,11 +202,23 @@ function Marks({ client, subjects, today, awaiting, onSaved }: MarksProps) {
       )}
       {!sheet && rows.length > 0 && <p className="tsh-line" data-empty="choose">Choose a sheet to type its marks.</p>}
       {sheet && (
-        <form className="tsh-form" noValidate onSubmit={(e) => { e.preventDefault(); void save() }} data-form={sheet.id}>
+        <form className="tsh-form" noValidate onSubmit={(e) => { e.preventDefault(); void save() }} data-form={sheet.id}
+          // Enter in a mark or minutes field would submit the form, and a key pressed by habit never writes his marks (rule of 28 Nov,
+          // after 65 questions were accepted unread with Enter): the marks are saved by the named key only
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault() }}>
           <p className="tsh-line">Your marks, out of each maximum. Leave one empty to mark it later.</p>
           {sheet.items.map((it) => {
             const id = `tsh-m-${sheet.id}-${it.n}`
             const typedHere = typed[key(it.questionId)]
+            const minId = `${id}-min`
+            const minutes = (
+              <div className="tsh-markrow tsh-markrow-min">
+                <label htmlFor={minId} className="tsh-of">minutes (optional)</label>
+                <input id={minId} className="tsh-input tsh-min" type="number" inputMode="numeric" min={0} max={600} step={1}
+                  value={mins[key(it.questionId)] ?? (it.mark?.minutes !== null && it.mark?.minutes !== undefined ? String(it.mark.minutes) : '')} placeholder="min"
+                  onChange={(e) => setMins((t) => ({ ...t, [key(it.questionId)]: e.target.value }))} data-minutes={it.questionId} />
+              </div>
+            )
             if (it.marks === null) {
               const oid = `${id}-of`
               const k = key(it.questionId)
@@ -215,18 +235,22 @@ function Marks({ client, subjects, today, awaiting, onSaved }: MarksProps) {
                       value={ofHere} placeholder="1-100"
                       onChange={(e) => setOutOf((t) => ({ ...t, [k]: e.target.value }))} data-out-of={it.questionId} />
                   </div>
+                  {minutes}
                   <p className="tsh-line">The paper prints no marks for this question: say what you marked it out of, from 1 to 100. Needed to save its mark.</p>
                   <Switch checked={!!keep[k]} onChange={(v) => setKeep((x) => ({ ...x, [k]: v }))} label="Keep this number as the question's own marks, set by you" />
                 </div>
               )
             }
             return (
-              <div key={it.questionId} className="tsh-markrow">
-                <label htmlFor={id} className="tsh-marklabel"><span className="tsh-n">Q{it.n}</span> {it.topic || 'No topic named'}</label>
-                <input id={id} className="tsh-input tsh-num" type="number" inputMode="decimal" min={0} max={it.marks} step="any"
-                  value={typedHere ?? (it.mark ? String(it.mark.got) : '')} placeholder="mark"
-                  onChange={(e) => setTyped((t) => ({ ...t, [key(it.questionId)]: e.target.value }))} data-q={it.questionId} />
-                <span className="tsh-of">of {g(it.marks)}</span>
+              <div key={it.questionId} className="tsh-markset">
+                <div className="tsh-markrow">
+                  <label htmlFor={id} className="tsh-marklabel"><span className="tsh-n">Q{it.n}</span> {it.topic || 'No topic named'}</label>
+                  <input id={id} className="tsh-input tsh-num" type="number" inputMode="decimal" min={0} max={it.marks} step="any"
+                    value={typedHere ?? (it.mark ? String(it.mark.got) : '')} placeholder="mark"
+                    onChange={(e) => setTyped((t) => ({ ...t, [key(it.questionId)]: e.target.value }))} data-q={it.questionId} />
+                  <span className="tsh-of">of {g(it.marks)}</span>
+                </div>
+                {minutes}
               </div>
             )
           })}

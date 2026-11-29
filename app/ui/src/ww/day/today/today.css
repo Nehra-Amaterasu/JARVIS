@@ -234,6 +234,13 @@ html[data-motion='calm'] .td-key { transition: none; }
 .td-tick[aria-pressed='true'] .td-tick-box { background: var(--ink-1); color: var(--surface-ground); box-shadow: none; }
 .td-tick-word { font: 600 13px/16px var(--font-ui); }
 .td-more-counters { margin-block-start: var(--space-2); }
+/* the older frame's desk margin (28 Nov): the slot's body is 48 px at 1366 x 768, so one tile and "+N more" share one 44 px row and the
+   rest open in a sheet; a sentence said after a press takes the plate's reason line, one line, its whole text in the title and the sheet */
+.td-crow { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.td-crow .td-ctiles { flex: 1 1 auto; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.td-crow .td-ctile { padding-block: 0; }
+.td-crow .td-more-counters { margin: 0; flex: none; align-self: center; }
+.td-margin .td-plate-why[data-said] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-1); }
 .td-ctiles-said { margin: var(--space-2) 0 0; font: 400 12px/16px var(--font-ui); color: var(--ink-1); overflow-wrap: anywhere; }
 .td-corner-keys { display: inline-flex; align-items: center; gap: var(--space-1); }
 .td-undo-n { margin-inline-start: 0.125rem; font: 600 11px/14px var(--font-mono); }

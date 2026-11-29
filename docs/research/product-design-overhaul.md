@@ -2,6 +2,86 @@
 
 One file for the JARVIS + Well Wisher product-design overhaul (the design source of truth is `docs/design/jarvis-product-overhaul.md`). Newest dated section on top. Owner-specific asset notes (the private reference collages and what each picture is used for) live in the private notes, not here.
 
+## 2026-11-29: the leftovers package, and the first whole browser run with no failure
+
+**Question.** Do the seven known browser failures, the two left open on 28 Nov (the gallery walk, the kit thumb) and the leftovers of wave R hold on a quiet machine, all together?
+
+**Found (integrator's run on branch ui/leftovers after merging main 757cf8b, one machine, nothing else running).**
+- Type check clean. Unit: 214 files, 4,405 passed, 1 skipped.
+- Browser, 2 workers, 21.3 min: 1,020 passed, 0 failed, 19 skipped. The run of 28 Nov with a builder loading the machine took 51.9 min and failed 16.
+- `e2e/gallery.spec.ts:231` (the walk of every entry) and `e2e/kit-poses.spec.ts:333` (first movement within 100 ms) both pass here, so both were load, not faults. Neither was changed.
+- One merge conflict, `e2e/design-reset.spec.ts`: main had scoped the tray locator to the Day page and the builder had moved the filler into the retry loop. Both are kept: the scoped locator, and the filler put in at each try.
+
+**What it changed.** The known-failure list is empty. A failure in a quiet run is now a real fault; a failure only under load is re-run alone before anyone reads it. Engine asks from this package are board request 27.
+
+**Not verified.** Anything on the real store; the model-suggestion row and the harvester's Held pane on real routes (the seed has neither).
+
+### Builder's notes (package L)
+
+### 1. Subject suggestions on the Prepare face (DONE, tested)
+
+**Question.** 60 of 89 papers on his store have no subject; the engine's model left 27 suggestions (`subject_suggestion`) waiting, 3 of them wrong by the paper's own title. How does he set them, one paper at a time?
+
+**Found (shapes, read from the engine, not edited).**
+- R-01 GET `/papers` returns every paper record whole, so `subject_suggestion` and `subject_suggestion_model` arrive with it.
+- R-66 POST `/prep/subjects` with `apply: false, use_model: false` writes nothing and asks no model; its `items` give the rule's pick (`course`, `code`, `name`) and the engine's sentence per paper. A stored model pick is NOT returned with `use_model: false`, so the model's suggestion is read from R-01.
+- R-04 PATCH `/papers/{id}` `{subject}` sets the subject. It does NOT record who set it: `subject_source` stays as it was and `subject_suggestion` stays on file (request for the engine lane below).
+
+**Changed.** New list "Papers without a subject" at the top of the PREPARE tray (`prep/SubjectSuggestions.tsx`, pure rows in `prepModel.looseRows`, client `loosePapers()` and `setSubject()` in `adapters/pyqPrep.ts`; `Line`/`useReveal` moved to `prep/Said.tsx`). Each row: the paper's title, the suggested subject, who suggested it ("the rule: the course code on it" / "the model (name)"), the engine's R-66 sentence, ONE named key "Accept <subject>", and a select plus "Set <subject>" for another choice. No accept-all. A model pick that is not one of his subjects is said and has no one-press key. Solutions are left out (R-65 counts them apart). After a live answer: R-01 read again once, R-65 read again once (the face's `afterDecide`), the desk reloads once; no timer. A refusal prints the engine's sentence (400 FAULT, 409 WAITING) and keeps the row. 8 rows a page. A run that ends reads the list again once.
+
+**Measured.** Unit: `prep/__tests__/suggestions.test.tsx` 12 of 12, `pyqPrep.test.ts` (new R-01/R-04 case) and the prep folder 56 of 56; tsc exit 0. Browser (mocked, `e2e/prep-suggestions.spec.ts`) 2 of 2 at 1366x768 and 390x844: no accept-all, opening writes nothing, Enter and Space write nothing, one PATCH per press, counts read again once, nothing asked in 3 s after, a 400 printed as sent, 44 px keys and 11 px text in the list. `e2e/prep-store.spec.ts` 4 of 4 after one correction: its `writes()` counted any non-GET as a write; R-66/R-67/R-68 with `apply:false` write nothing by the engine's contract, so they are reads there now (stale expectation, not loosened: every real write is still counted). Also `prep.test.tsx` "reads four routes on mount" became six (the two reads of the list), still asserting no write.
+
+**Real routes (29 Nov).** `e2e/real-prep-suggestions.spec.ts` with `WW_SANDBOX_SEED=study`: passed, no refusal received by the page. The seed's three papers without a subject each got a rule suggestion ("name"); one press through R-04 set it, R-03 then carried that subject, R-65 was read again; the paper is put back without a subject at the end so `real-prep.spec.ts` keeps its work (it passed after it). Found there: the seed's solution sheet has `role: null` until R-66 writes roles with apply, so it is listed as a paper without a subject until then (honest: the engine has not called it a solution yet). The seed has no paper with a model suggestion: that row is covered only by the mocked spec. The wording of the R-66 sentence on a row is "The rules' look: ..." (the first picture showed "The engine: No rule found a subject." under a model's suggestion, which read as a contradiction).
+
+**Requests for the engine lane.**
+- R-04 PATCH `/api/mission/pyq/papers/{id}` with `subject`: write `subject_source: "hand"` (as `role` gets `role_source: "hand"`), and keep the model's pick as history (`subject_suggestion_taken: true` or clear `subject_suggestion`), so a screen can say who chose and the same pick is not offered again.
+- R-66 (or R-01): return the stored model pick with `use_model: false` too, as an item with `rule: "model"` and its model name, so one call lists every suggestion without asking a model.
+- Seed: one paper without a subject carrying `subject_suggestion` and `subject_suggestion_model` (one right, one wrong by its title).
+
+### 2. The timer guard, plan row V14 (DONE, tested)
+
+**Found.** Not three timers but ten sites under `src/ww/study`: the three named polls (PrepFace R-73, OcrPanel R-28, useClassroomLink G-01/G-05), a fourth poll (the sleep between R-13 calls of `pollJob` for a dropped file, `adapters/pyq.ts`), and five that ask nothing on their own: the shelf's search debounce (one G-08 read after he stops typing), the dMAT countdown, the tray drawing (`setInterval`), the review desk's undo window, the print frame's removal.
+
+**Changed.** `src/ww/study/__tests__/timers.test.tsx`: (a) every `setTimeout(`/`setInterval(` in non-test study source must be listed with its count, kind and reason (POLLS or QUIET), listed files must exist, and no QUIET timer's callback calls a client; (b) for PrepFace, OcrPanel, useClassroomLink and pollJob: one read when no job runs and nothing for an hour of fake time; a running job polled until it ends, then nothing.
+
+**Measured.** 9 of 9. Checked that it bites: a probe file with one `setInterval` failed (a) with its own line; probe deleted.
+
+### 3. The seven known browser failures (29 Nov: six fixed and re-run green; two to go)
+
+**Re-run after the fixes** (l04-today, l01-month, t02-career, one worker, 16.1 min): 52 passed, 2 failed; the 2 are NOT among the seven (below).
+- **Today older frame, 3: SCREEN fixed.** Cause measured: the Counters slot is 106 px (weight 1.06 of a 508 px margin), its body 48 px; a tile is 52 px; four tiles in one 316 px column plus "+N more" need about 290 px, and the body centres its content, so the first tile rose 140 / 50 / 3 px above the head. Fix: `PlateFormProvider` ('margin' only on the older frame's desk margin, `today/context.tsx`, set in `TodayView.tsx`); in that form `counters.callout.tsx` shows one tile and "+N more" in one 44 px row (`MARGIN_TILES = 1`), "+N more" opens a "Counters" sheet with every tile and the sentence, and a sentence said after a press takes the plate's reason line (`Plate.tsx` `reasonSaid`, one line, whole text in its title and in the sheet). The phone form and the v3 tray are unchanged. Measured after: gap head to body 7 px in all three states.
+- **Month drawer, 2: SCREEN fixed.** Cause: a class-name collision. `ww/focus/views/focus-views.css` styles its own day dots as `.dd` and `.dd-list` (a five-row grid of 44 px rows with a tail line under each row); once both chunks load, those rules reach the day drawer, so each fold was 312 px for two rows (picture: two rows and a long empty column with a line under each time) and the body ran 236 px past its 698 px sheet. Fix in `day/drawer/drawer.css`: the drawer's own layout restated at `.dd-sheet` specificity. Asked of the owner of ww/focus: rename that family (`.fd-*`), so neither depends on specificity.
+- **Career ladder 390, 1: TEST corrected (stale measurement, not loosened).** Cause measured: "Long goals, read only LIVE" is ONE line; the lamp word's box top is 670 px against the text's 669 px, and the spec grouped lines by `round(top / 4)` (167 vs 168), so it called the lamp word an orphaned second line. The spec now groups rects whose vertical centres are within 6 px; a real second line (16 px lower) is still caught.
+- **Not among the seven, failed in both runs:** t02 "Certificates: the pager pages" counts `.t2-cplate` 500 ms after opening; the page still said "WAITING: the certificate bank has not answered." (plain sandbox). Cause not settled: the spec does not wait for the bank, and the bank may not answer in the plain sandbox. Left for the career owner. t02 gallery state "path" timed out on a `waitFor` of 60 s in the 16-minute run (load); not re-run alone yet.
+
+- Re-run alone afterwards: t02 "Certificates" and "path" 2 of 2 passed (1.7 min): both were load in the 16-minute run, not faults.
+- **design-reset "top plate compresses when a tray is scrolled": fails on this branch alone, 1 of 2 runs. TEST corrected (timing).** Cause measured: the shell's slim logic works (probe: a scrolled tray body inside the stage turns `data-plate` slim). Today's trays mount after the view attribute is set (0 trays 800 ms after `data-view="today"` at 1920 x 1200), so the tray body that got the test's filler was replaced; the Playwright locator then found the new body, which had nothing to scroll, and the plate stayed full for 10 s. The test now puts the filler into the body it finds on each try, in the same call as the scroll; it logs how many bodies needed it: 2 in each of 3 runs, 3 of 3 passed. The assertions are unchanged. Not a fault for him, but a tray body that is replaced right after it appears would lose a scroll he made in that moment; worth a look by whoever owns the Zones mount.
+
+- **The bench's Tab walk, 1 (both themes): TEST corrected (round trips, not the screen).** It timed out at 180 s alone too, with one worker. Cause measured: the walk asked the page "at the end?" after every Tab press, and on most bench pages the end is never seen (343 controls, the walk runs its whole budget of 2n + 30 = 717 presses), so each walk was about 1,430 browser round trips. Now the page remembers the end itself (a `focusout` to nowhere, `e2e/bench/inpage.js`) and the walk asks every 8 presses; every stop is still recorded by `focusin`, the budget and the verdicts are unchanged. Measured: 12 walks of 288 to 717 presses in 1.9 to 4.2 s each; both themes passed in 1.4 min.
+
+#### Earlier notes (28 Nov)
+
+Reproduced on this branch (l04-today, l01-month, t02-career, one worker, 10.0 min): 7 failed, 47 passed.
+- Today older frame, 3 ("plates give their body air"): the Counters plate's first tile 140 / 50 / 3 px above its head. Measured: the Counters slot is 106 px, its body 48 px, a tile 52 px, four tiles in one column plus "+N more" about 290 px; the body centres its content, so overflow spills above the head. In the "nothing read yet" state the quiet line plus the read-failure sentence need 59 px of 48. SCREEN fault. Fix in progress: in the margin form (new `PlateFormProvider` in `today/context.tsx`, set by `TodayView` for the desk margin only) one tile and "+N more" share one 44 px row, "+N more" opens a sheet with every tile, and a sentence said after a press takes the plate's reason line (one line, whole text in its title and in the sheet). Not yet re-run.
+- Month drawer, 2 (light, dark): body 236 px taller than the sheet; to fix in `day/drawer`.
+- Career ladder 390, 1: "Long goals, read only LIVE": the lamp word is on its own line box in a flex paragraph; cause still to confirm with a picture.
+- Also failed in this run: t02-career "Certificates: the pager pages, Enter on a plate opens it" (count 0); not one of the seven; to check.
+- Bench Tab walk and design-reset slim plate: not run yet.
+
+### 4. The harvester's manifest and the drop-in (DONE, unit tested; browser run pending)
+
+**Found (engine, read only).** R-43 GET `/api/mission/harvest/manifest?source=` answers lines `{source, key, title, url, fetched, bytes, sha256, local, paper_id (added by the route), terms_note, rights}`, newest first; WAITING "Nothing fetched or dropped yet." when empty. There is no per-line state or sentence: a pointer has `sha256: null`; a file has a hash; `paper_id` says whether the paper desk holds it. R-45 POST `/api/mission/harvest/dropin` `{path, subject?, year?, exam_kind?}`: 400 for a path it refuses (its sentence), 409 "Already reading files; wait for that to finish.", else `entry` and the ingest `job`.
+
+**Changed.** `ww/setup/HarvestManifest.tsx`, a new "Held" pane of Setup > Harvester (`Harvester.tsx`), beside Past papers and not under it: Setup must fit 1366 x 768 without scrolling (owner, 9 Nov). Each line: title, "From <source>, <date>", its state from its own fields ("Pointer: a link on record; the site was not asked and no file is kept", "On this PC: ... the paper desk holds no paper with this file yet", "On the paper desk: ... (N KB)"), and the source's rights and terms note as sent. The drop-in: a path field, an optional year, one named key "Add this file" (48 px); a refusal prints the engine's sentence; after a live answer the manifest is read once more. Reads: one R-43 per opening of the pane; no timer (the reading shows on the paper desk, which polls only while its job runs).
+
+**Measured.** `setup/__tests__/harvestManifest.test.tsx` 4 of 4; setup folder 13 of 13; tsc 0. First browser run: the content was right but the path field and the key were 40 px in the older frame that hosts Setup; the field is now 44 px (`setup.css`) and the key `lg`. Then `e2e/harvest-manifest.spec.ts` 2 of 2 (1366x768, 390x844): one R-43 on opening, a refusal reads nothing again, a live drop-in reads once more, nothing asked in 3 s after, 44 px targets, 11 px text. Not on real routes: the seeded sandbox has no harvest manifest line (it reads no publisher), so no real-* spec covers it.
+
+**Requests for the engine lane.** R-43 lines: a `state` (pointer / kept / read / reading failed) and the engine's own sentence per line (`reason`), so the screen does not have to say it from the fields; the paper's reading outcome when `paper_id` is set (questions found, faults).
+
+### 5. Minutes on the tonight sheet's marks tray (DONE, unit tested)
+
+`study/tonight/TonightView.tsx`: under each mark an optional "minutes (optional)" field, 44 px (`tonight.css`), sent as R-58 `minutes` only when typed; a value that is not a whole number from 0 to 600 (the engine's own bound, `ww_pyq/tonight.py` MAX_MINUTES) is refused here in words and nothing is sent; a saved mark's minutes show again. `tonight.test.tsx` new case; 30 of 30 with the timer guard. Found while there and changed: the marks form submitted on Enter in a mark field (a `<form onSubmit>`), so Enter wrote marks, against the rule of 28 Nov; Enter in a field of that form now does nothing, and "Save marks" (a named key) saves. Unit: 22 of 22 in the tonight folder with the new Enter case.
+
 ## 2026-11-29: six palettes with a live picker and the Core face, tested together before the merge
 
 **Why together.** The palettes (package K) and the Core face (package F) were built in separate worktrees on 28 Nov. One whole-suite run on the combination replaced two, and it is the only run that shows the face under the new palettes.

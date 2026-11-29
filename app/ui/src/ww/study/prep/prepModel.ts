@@ -111,5 +111,58 @@ export const BEFORE_NOW: { key: keyof PrepCounts; label: string }[] = [
   { key: 'sheetReadyTopics', label: 'Topics ready for a sheet' },
 ]
 
+// ------------------------------------------------------------------------------------------------ papers without a subject
+/** Who suggested a paper's subject: one of R-66's three rules (a dry run, apply false, no model), or the model's pick kept on file. */
+export type SuggestedBy = 'course' | 'code' | 'name' | 'model'
+export const SUGGESTED_BY_WORDS: Record<SuggestedBy, string> = {
+  course: 'the rule: its Classroom course', code: 'the rule: the course code on it', name: "the rule: the subject's name on it", model: 'the model',
+}
+
+export interface LooseRow {
+  id: string
+  /** The paper's own title as the engine keeps it; its file name when it has none. */
+  title: string
+  /** The suggested subject's id, '' when nobody suggested one. */
+  suggestion: string
+  /** The suggestion's name among his subjects; '' when it is not one of his subjects (then it cannot be accepted with one press). */
+  suggestionName: string
+  by: SuggestedBy | ''
+  /** "the model (haiku)", "the rule: the course code on it"; '' without a suggestion. */
+  byWords: string
+  /** The engine's sentence for this paper, as R-66 sent it; '' when R-66 said nothing of it. */
+  reason: string
+}
+
+interface Proposal { paper: string; subject: string; rule: string; reason: string }
+interface Loose { id: string; title: string; filename: string; suggestion: string; suggestionModel: string }
+
+/**
+ * The rows of "Papers without a subject", in the order he works them: a rule's suggestion first (it read the code or the name on the
+ * paper), then a model's, then papers nobody suggested a subject for. A rule beats a model's pick on the same paper because the rule
+ * read the subject on the paper itself; the engine found 3 of its 27 model picks wrong by the paper's own title (28 Nov).
+ */
+export function looseRows(papers: readonly Loose[], proposals: readonly Proposal[], subjects: readonly { subject: string; name: string }[]): LooseRow[] {
+  const nameOf = new Map(subjects.map((s) => [s.subject.toLowerCase(), s.name]))
+  const byPaper = new Map(proposals.map((p) => [p.paper, p]))
+  const rank = (r: LooseRow) => (r.by === '' ? 3 : r.by === 'model' ? 2 : 1)
+  const rows = papers.map((p): LooseRow => {
+    const prop = byPaper.get(p.id)
+    const rule = prop && prop.subject && (['course', 'code', 'name'] as string[]).includes(prop.rule) ? (prop.rule as SuggestedBy) : null
+    const title = p.title || p.filename || p.id
+    if (rule) {
+      const sid = prop!.subject.toLowerCase()
+      return { id: p.id, title, suggestion: sid, suggestionName: nameOf.get(sid) ?? '', by: rule, byWords: SUGGESTED_BY_WORDS[rule], reason: prop!.reason }
+    }
+    if (p.suggestion) {
+      return {
+        id: p.id, title, suggestion: p.suggestion, suggestionName: nameOf.get(p.suggestion) ?? '', by: 'model',
+        byWords: p.suggestionModel ? `the model (${p.suggestionModel})` : 'the model', reason: prop?.reason ?? '',
+      }
+    }
+    return { id: p.id, title, suggestion: '', suggestionName: '', by: '', byWords: '', reason: prop?.reason ?? '' }
+  })
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r)
+}
+
 /** A count as drawn: the engine's number, or "not reported" when it sent none (never 0). */
 export const countText = (v: number | null | undefined): string => (typeof v === 'number' ? String(v) : 'not reported')

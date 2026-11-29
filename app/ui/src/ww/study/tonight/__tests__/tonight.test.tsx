@@ -131,6 +131,33 @@ describe('R-21 marks', () => {
     expect(q('[data-said="marks"]').textContent).toContain('Marks for a 5-mark question are from 0 to 5.')
     expect((q('[data-tray="marks"] input.tsh-num') as HTMLInputElement).value).toBe('9')
   })
+  it('the minutes are optional: sent as a whole number when typed, refused here in words when not 0 to 600', async () => {
+    const c = fake({ tonight: vi.fn(async () => reply('live', 'x', VIEW({ sheet: SHEET }))), saveMarks: vi.fn(async () => reply('fault', 'x', null)) as never })
+    await tonight(c)
+    type(q('[data-tray="marks"] input.tsh-num') as HTMLInputElement, '3')
+    const min = q('[data-tray="marks"] input[data-minutes="q1"]') as HTMLInputElement
+    expect(min.closest('.tsh-markrow')!.textContent).toContain('minutes (optional)')
+    type(min, '700')
+    await submit(q('[data-tray="marks"] form'))
+    await settle()
+    expect(c.saveMarks).not.toHaveBeenCalled()
+    expect(q('[data-said="marks"]').textContent).toContain('Q1: type the minutes as a whole number from 0 to 600, or leave them empty.')
+    type(min, '12')
+    await submit(q('[data-tray="marks"] form'))
+    await settle()
+    expect(c.saveMarks).toHaveBeenCalledWith(SHEET.id, [{ questionId: 'q1', got: 3, minutes: 12 }])
+  })
+  it('Enter in a mark field does not submit: the marks are saved by the named key only', async () => {
+    const c = fake({ tonight: vi.fn(async () => reply('live', 'x', VIEW({ sheet: SHEET }))) })
+    await tonight(c)
+    const f = q('[data-tray="marks"] input.tsh-num') as HTMLInputElement
+    type(f, '3')
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    f.dispatchEvent(ev)
+    await settle()
+    expect(ev.defaultPrevented).toBe(true)
+    expect(c.saveMarks).not.toHaveBeenCalled()
+  })
   it('a mark that is not a number is refused here, in words, and nothing is sent', async () => {
     const c = fake({ tonight: vi.fn(async () => reply('live', 'x', VIEW({ sheet: SHEET }))) })
     await tonight(c)

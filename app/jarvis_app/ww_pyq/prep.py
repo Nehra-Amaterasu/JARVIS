@@ -258,10 +258,40 @@ def _backup(store: Store, pid: str, paper: dict, rows: list[dict]) -> str:
     return f"{BACKUP_DIR}/{pid}.json"
 
 
-def _transplant(store: Store, pid: str, scratch: Store, sp: str) -> str:
+def _carry_splits(old_items: list[dict], splits: list[dict], new_rows: list[dict]) -> tuple[list[dict], list[str]]:
+    """(split questions carried over, ids of those dropped) when a solution sheet is read again (EW14 W4). A split whose
+    source item reads the same, letter for letter after spaces are folded, keeps its id and is re-pointed at the new
+    item's id; one whose item changed or is gone is dropped (its cut was made on text that is no longer there). Each new
+    item takes at most one old item, so two items of the same text map to two new ones in order."""
+    def fold(t):
+        return re.sub(r"\s+", " ", str(t or "")).strip()
+    text_of = {q["id"]: fold(q.get("text")) for q in old_items}
+    free: dict[str, list[str]] = {}
+    for r in new_rows:
+        free.setdefault(fold(r.get("text")), []).append(r["id"])
+    target: dict[str, str] = {}
+    for q in old_items:
+        ids = free.get(text_of[q["id"]])
+        if ids:
+            target[q["id"]] = ids.pop(0)
+    carried, dropped = [], []
+    for s in splits:
+        new_id = target.get(s.get("split_of"))
+        if not new_id:
+            dropped.append(s["id"])
+            continue
+        c = {k: v for k, v in s.items() if k not in ("paper_id", "status", "status_by", "updated")}
+        c["split_of"] = new_id
+        carried.append(c)
+    return carried, dropped
+
+
+def _transplant(store: Store, pid: str, scratch: Store, sp: str, before_rows: Optional[list[dict]] = None) -> dict:
     """The scratch reading becomes the paper's questions, in one write through Store.replace_questions. The check that
     nothing on the paper is his, the backup and the move of the new crops and pages run under the store's lock, just
-    before that write, so a question he accepted meanwhile keeps the paper as it is."""
+    before that write, so a question he accepted meanwhile keeps the paper as it is. Questions split out of a solution
+    sheet's items (`before_rows`, origin "solution") are carried over by _carry_splits; if the splits on file changed
+    since the reading began, the paper is kept as it is."""
     new = scratch.list_questions(paper_id=sp)
     smeta = scratch.get_paper(sp)
     taken = {q["id"] for q in store.list_questions() if q["paper_id"] != pid}
@@ -281,12 +311,18 @@ def _transplant(store: Store, pid: str, scratch: Store, sp: str) -> str:
         for k in ("paper_id", "status", "status_by", "updated"):
             q.pop(k, None)
         rows.append(q)
-    done: dict = {}
+    old = before_rows or []
+    splits = [q for q in old if q.get("origin") == "solution"]
+    carried, dropped = _carry_splits([q for q in old if q.get("origin") != "solution"], splits, rows)
+    rows += carried
+    done: dict = {"carried": len(carried), "dropped": len(dropped)}
 
     def before(cur: list[dict]) -> None:
         why = held_by_him(cur)
         if why:
             raise ValueError(f"Kept as it is: {why} since the reading began.")
+        if sorted(q["id"] for q in cur if q.get("origin") == "solution") != sorted(s["id"] for s in splits):
+            raise ValueError("Kept as it is: its split questions changed since the reading began.")
         done["backup"] = _backup(store, pid, store.get_paper(pid), cur)
         for src, dst in moves:
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -302,14 +338,19 @@ def _transplant(store: Store, pid: str, scratch: Store, sp: str) -> str:
     store.update_paper(pid, {"faults": smeta.get("faults") or [], "total_marks": smeta.get("total_marks"),
                              "method": smeta.get("method") or paper.get("method"), "pages": smeta.get("pages") or paper.get("pages"),
                              "reread_at": _now()})
-    return done["backup"]
+    return done
 
 
 def _reread_one(store: Store, pid: str, apply: bool) -> dict:
     paper = store.get_paper(pid)
-    before = store.list_questions(paper_id=pid)
+    every = store.list_questions(paper_id=pid)
+    # questions split out of a solution sheet (EW14 W4) are never in a fresh reading: they stay out of the comparison,
+    # or a split sheet would never compare equal (and be replaced, splits and all, every time it is read again)
+    before = [q for q in every if q.get("origin") != "solution"]
+    splits = [q for q in every if q.get("origin") == "solution"]
     row = {"paper": pid, "title": paper.get("title") or "", "questions_before": len(before), "marks_before": _with_marks(before),
-           "questions_after": None, "marks_after": None, "changed": False, "failed": False, "reason": "", "backup": ""}
+           "questions_after": None, "marks_after": None, "changed": False, "failed": False, "reason": "", "backup": "",
+           "splits_carried": 0, "splits_dropped": 0}
     if paper.get("kind") == "pptx":
         row["reason"] = "A slide deck prints no marks; nothing to read again."
         return row
@@ -335,7 +376,7 @@ def _reread_one(store: Store, pid: str, apply: bool) -> dict:
         sp = res["paper"]["id"]
         after = scratch.list_questions(paper_id=sp)
         row.update(questions_after=len(after), marks_after=_with_marks(after))
-        why = held_by_him(before)
+        why = held_by_him(every)                      # a split question he accepted, tagged or levelled holds the sheet too
         if row["marks_after"] < row["marks_before"]:
             row["reason"] = (f"Today's reader finds fewer questions with marks ({row['marks_after']} against "
                              f"{row['marks_before']}); nothing changed.")
@@ -344,18 +385,23 @@ def _reread_one(store: Store, pid: str, apply: bool) -> dict:
         elif why:
             row["reason"] = f"Kept as it is: {why}."
         elif not apply:
-            row["changed"] = True
+            carried, dropped = _carry_splits(before, splits, after)
+            row.update(changed=True, splits_carried=len(carried), splits_dropped=len(dropped))
             row["reason"] = (f"Reading again would give {_plural(len(after), 'question', 'questions')}, "
                              f"{row['marks_after']} with marks; nothing was written.")
         else:
             try:
-                row["backup"] = _transplant(store, pid, scratch, sp)
+                done = _transplant(store, pid, scratch, sp, every)
             except ValueError as e:
                 row["reason"] = str(e)
                 return row
-            row["changed"] = True
+            row.update(changed=True, backup=done["backup"], splits_carried=done["carried"], splits_dropped=done["dropped"])
             row["reason"] = (f"Replaced: {_plural(len(after), 'question', 'questions')}, {row['marks_after']} with marks; "
                              f"the old ones are kept in {row['backup']}.")
+        if splits and row["changed"]:
+            row["reason"] += (f" Of the questions split out of it, {row['splits_carried']} "
+                              f"{'is' if row['splits_carried'] == 1 else 'are'} kept (their items read the same) and "
+                              f"{row['splits_dropped']} dropped (their items changed).")
         return row
     finally:
         shutil.rmtree(scratch_root, ignore_errors=True)
@@ -575,6 +621,10 @@ def why_not_trusted(q: dict, paper: dict) -> str:
     split = role == "solution" and q.get("origin") == "solution"
     if role == "solution" and not split:
         return "a solution sheet"
+    # only a cut at a marker that opens a line is trusted without his eye (29 Nov review: an inline marker or the
+    # model's cut can split in the wrong place, and a wrong cut would enter the bank unseen)
+    if split and q.get("split_marker") != "line":
+        return "split from a solution sheet"
     if role == "notes":
         return "notes, not a paper"
     if (paper.get("method") not in TEXT_METHODS or q.get("kind", "question") != "question"
@@ -799,32 +849,18 @@ class PrepJob:
         when the run has use_model (ctx["model"] is OFF otherwise), and then without the route's limit."""
         from . import solutions                            # solutions imports this module; the import waits for the step
         st, md = ctx["store"], ctx["model"]
-        subs = [None] if ctx["every_paper"] else [str(s["id"]).lower() for s in ctx["subjects"]]
-        mine = set(subs)
-        every = st.list_papers()
-        on_file = {p["id"] for p in every}
-        # a sheet paired with a paper on file is not split (solutions.py), so its items are not in the total either
-        sheets = {p["id"] for p in every if role_of(p) == "solution" and (None in mine or p.get("subject") in mine)
-                  and not (p.get("solution_of") and p["solution_of"] in on_file)}
-        self._set(unit="items", total=sum(1 for q in st.list_questions() if q["paper_id"] in sheets
-                                          and q.get("origin") != solutions.ORIGIN))
-        res, cut = {}, False
-        keys = ("items", "split_by_rule", "split_by_model", "no_marker", "dropped", "too_long", "model_failed", "written")
-        for sid in subs:
-            if self._stop.is_set():
-                cut = True
-                break
-            r = solutions.split(st, subject=sid, apply=True, use_model=md.mode != "off", model=md, limit=None,
-                                stop=self._stop.is_set, progress=self._tick)
-            if r["model_failed"]:
-                self._note(f"The model did not answer for {_plural(r['model_failed'], 'item', 'items')} of solution sheets.",
-                           r["model_failed"])
-            res[sid or "all"] = {k: r[k] for k in keys}
-            if r["stopped"]:
-                cut = True
-                break
-        self._result("solutions", res)
-        return cut
+        # ONE call for all the run's subjects, so the store is read once (it was one full read a subject, 29 Nov review)
+        subs = None if ctx["every_paper"] else {str(s["id"]).lower() for s in ctx["subjects"]}
+        self._set(unit="items", total=0)
+        r = solutions.split(st, subjects=subs, apply=True, use_model=md.mode != "off", model=md, limit=None,
+                            stop=self._stop.is_set, progress=self._tick, total=lambda n: self._set(total=n))
+        if r["model_failed"]:
+            self._note(f"The model did not answer for {_plural(r['model_failed'], 'item', 'items')} of solution sheets.",
+                       r["model_failed"])
+        keys = ("items", "split_by_rule", "split_by_model", "no_marker", "dropped", "too_long", "model_failed",
+                "already_tried", "paired_skipped", "written")
+        self._result("solutions", {k: r[k] for k in keys})
+        return bool(r["stopped"])
 
     def _step_tags(self, ctx: dict) -> bool:
         st, md = ctx["store"], ctx["model"]

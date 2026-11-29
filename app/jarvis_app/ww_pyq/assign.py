@@ -17,8 +17,8 @@ The subject rules, in order, each saying which one spoke (measured 28 Nov: rules
   model   only with use_model: the model chooses among his subject ids or "none" from the title and the first 600
           characters of the paper, and nothing else is sent
 A model pick is dropped (counted in dropped_by_code, wave EW14 W3) when the paper's title or file name holds a course code
-of a shape his own codes have (code_shapes: as many letters then as many digits) that is the code of none of his subjects
-or of a subject other than the one picked; a suggestion on file is checked by the same rule on every R-66 call and, with
+of a shape his own codes have (code_shapes: as many letters then as many digits) and every such code is foreign (none of
+his subjects', or another subject's than the one picked; the picked subject's code among them keeps it); a suggestion on file is checked by the same rule on every R-66 call and, with
 apply, removed (kept beside as subject_suggestion_dropped with the code that contradicted it).
 Two subjects matched by the same rule is no proposal. With apply, course and code and name are written as the subject
 (subject_source "rule", subject_rule naming the rule); a model pick only as subject_suggestion (with subject_suggestion_model)
@@ -162,17 +162,18 @@ def code_tokens(text: str, shapes: set[tuple[int, int]]) -> set[str]:
 
 
 def code_conflict(paper: dict, suggested: str, subjects: dict[str, dict]) -> str:
-    """"" when the paper's title and file name name no course but the suggested subject's, else the first token that
-    names another (one of his other subjects, or a course of none of his subjects). Measured 28 Nov: 3 of the 27 model
-    suggestions on file put a first-year course under a fifth-semester subject, and each named its own code."""
+    """"" when the paper's title and file name name no course code, or name the suggested subject's code among others
+    (the right code is there, so the pick stands: 29 Nov review); else the first code there, every one of which is
+    foreign (another of his subjects, or a course of none of his). Measured 28 Nov: 3 of the 27 model suggestions on
+    file put a first-year course under a fifth-semester subject, and each named its own code."""
     shapes = code_shapes(subjects)
     if not shapes:
         return ""
     owner = {_norm(s.get("code")): sid for sid, s in subjects.items() if _norm(s.get("code"))}
-    for tok in sorted(code_tokens(f"{paper.get('title') or ''} {paper.get('filename') or ''}", shapes)):
-        if owner.get(tok) != suggested:
-            return tok
-    return ""
+    toks = sorted(code_tokens(f"{paper.get('title') or ''} {paper.get('filename') or ''}", shapes))
+    if not toks or any(owner.get(t) == suggested for t in toks):
+        return ""
+    return toks[0]
 
 
 # ------------------------------------------------------------------ R-65

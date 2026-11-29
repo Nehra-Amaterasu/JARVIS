@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -94,23 +96,45 @@ def envelope(j):
 
 # ------------------------------------------------------------------ the marker
 @pytest.mark.parametrize("marker", ["Sol:", "Sol.", "Soln:", "Solution:", "SOLUTION -", "Ans:", "Ans 2:", "ans.", "Answer:",
-                                    "answer 3 -", "Solution 4(b):", "Ans"])
-def test_every_marker_form_splits_at_a_sentence_start(marker):
-    q, a, why = solutions.split_by_rule(f"Q1. {Q_SAMPLING} {marker} {A_SAMPLING}")
-    assert why == "" and q == f"Q1. {Q_SAMPLING}" and a == A_SAMPLING
+                                    "answer 3 -", "Solution 4(b):", "Sol 1)", "Ans. 3."])
+def test_every_closed_marker_splits_inline_at_a_sentence_start(marker):
+    q, a, why, kind = solutions.split_by_rule(f"Q1. {Q_SAMPLING} {marker} {A_SAMPLING}")
+    assert (why, kind) == ("", "inline") and q == f"Q1. {Q_SAMPLING}" and a == A_SAMPLING
 
 
 def test_a_marker_at_a_line_start_and_after_printed_marks_splits_too():
-    assert solutions.split_by_rule(f"{Q_SAMPLING}\n  Sol 1) {A_SAMPLING}")[:2] == (Q_SAMPLING, A_SAMPLING)
-    q, a, why = solutions.split_by_rule(f"{Q_BRIDGE} Sol: {A_BRIDGE}")
-    assert (q, a, why) == (Q_BRIDGE, A_BRIDGE, "")
+    assert solutions.split_by_rule(f"{Q_SAMPLING}\n  Sol 1) {A_SAMPLING}") == (Q_SAMPLING, A_SAMPLING, "", "line")
+    assert solutions.split_by_rule(f"{Q_SAMPLING}\nAns {A_SAMPLING}") == (Q_SAMPLING, A_SAMPLING, "", "line")
+    assert solutions.split_by_rule(f"{Q_BRIDGE} Sol: {A_BRIDGE}") == (Q_BRIDGE, A_BRIDGE, "", "inline")
+
+
+@pytest.mark.parametrize("text, answer", [
+    ("Find the voltage across R2 in the circuit shown below.\nAns 25 V across R2 by KVL.", "25 V across R2 by KVL."),
+    ("Find the current in the given network by mesh analysis.\nAnswer 3.5 A flows through the branch.",
+     "3.5 A flows through the branch."),
+    ("Find the current in the given network by mesh analysis. Answer: 3.5 A flows through the branch.",
+     "3.5 A flows through the branch."),
+    ("Find the voltage across R2 in the circuit shown below. Ans. 25 V across R2 by KVL.", "25 V across R2 by KVL.")])
+def test_a_number_that_begins_the_answer_stays_in_the_answer(text, answer):
+    assert solutions.split_by_rule(text)[1] == answer
+
+
+@pytest.mark.parametrize("text", [
+    "Explain the working principle of a single phase transformer in detail. Answer with reference to losses.",
+    "Explain what happens when common salt is dissolved in water at room temperature. Solution B is then heated; "
+    "find its molarity.",
+    "Solve the given first order linear differential equation fully. Solution of the equation is y = Ae^x.",
+    "Find the voltage across R2 in the circuit shown below. Ans 25 V across R2 by KVL."])
+def test_a_marker_word_followed_by_an_ordinary_word_inline_is_not_a_marker(text):
+    assert solutions.split_by_rule(text)[2] == "no marker"
 
 
 def test_words_that_only_look_like_a_marker_do_not_split():
     for text in (f"Solve the circuit and explain each step of the method used here. {A_BRIDGE}",
                  f"Explain the resolution of the bridge and the absolute solution error in detail. {A_BRIDGE}",
                  f"Explain why the answer key of a bridge rectifier and its sol state matter in detail here.",
-                 f"Answer any two of the following questions in brief: {Q_SAMPLING}"):
+                 f"Answer any two of the following questions in brief: {Q_SAMPLING}",
+                 f"Q3.\nAnswer any two of the following questions in brief: {Q_SAMPLING}"):
         assert solutions.split_by_rule(text)[2] == "no marker", text
     # a marker inside a sentence is not a sentence start
     assert solutions.split_by_rule(f"{Q_SAMPLING[:-1]} using the ans of part one {A_SAMPLING}")[2] == "no marker"
@@ -168,8 +192,8 @@ def test_rule_split_writes_only_with_apply_and_a_second_call_writes_nothing(env)
     new = [q for q in env.st.list_questions(paper_id=pid) if q.get("origin") == "solution"]
     by = {q["split_of"]: q for q in new}
     q = by[ids["rule"]]
-    assert (q["text"], q["answer_text"], q["answer_source"], q["split_source"], q["status"]) == \
-        (f"Q1. {Q_SAMPLING}", A_SAMPLING, "solution sheet", "rule", "pending")
+    assert (q["text"], q["answer_text"], q["answer_source"], q["split_source"], q["split_marker"], q["status"]) == \
+        (f"Q1. {Q_SAMPLING}", A_SAMPLING, "solution sheet", "rule", "inline", "pending")
     assert q["marks"] is None and q["crop"] is None and q["text_status"] == "verified"
     m = by[ids["marks"]]
     assert (m["marks"], m["marks_source"]) == (5, "printed")                    # printed in the question part, so kept
@@ -185,12 +209,26 @@ def test_one_store_write_a_paper_never_one_a_question(env):
     pid, _ = seed(env.st)
     for i in range(6):
         add_item(env.st, pid, f"Q{i + 3}. Explain step {i} of the sampling of a band limited signal in detail. Sol: {A_SAMPLING}")
-    calls = []
-    real = env.st.add_questions
-    env.mp.setattr(env.st, "add_questions", lambda p, d: calls.append(len(d)) or real(p, d))
-    env.mp.setattr(env.st, "update_question", lambda *a, **k: pytest.fail("no question is updated"))
+    for n in range(5):                                                       # other papers in the store
+        other = env.st.add_paper({"title": f"Plain paper {n}", "subject": "signals", "kind": "pdf", "method": "text-layer"})
+        add_item(env.st, other, f"Explain invented idea {n} about the topic in a few lines of words.", marks=5)
+    calls, reads = [], Counter()
+    real_add, real_read = Store.add_questions, Store._questions_of
+
+    def add(self, p, d, taken=None):
+        calls.append(len(d))
+        return real_add(self, p, d, taken=taken)
+
+    def read(self, p):
+        reads[p] += 1
+        return real_read(self, p)
+    env.mp.setattr(Store, "add_questions", add)
+    env.mp.setattr(Store, "_questions_of", read)
+    env.mp.setattr(Store, "update_question", lambda *a, **k: pytest.fail("no question is updated"))
     j = env.c.post(f"{B}/solutions", json={"apply": True}).json()
     assert j["written"] == 8 and calls == [8]
+    # every file read once; the sheet written is read once more, by add_questions itself under the store's lock
+    assert reads[pid] == 2 and all(n == 1 for p, n in reads.items() if p != pid), dict(reads)
 
 
 def test_paper_and_subject_filters_and_refusals(env):
@@ -223,24 +261,37 @@ def test_the_model_splits_only_what_it_copied_and_never_invents(env):
     ids = {"copied": add_item(env.st, pid, NO_MARKER),
            "invented": add_item(env.st, pid, "Derive the gain of the amplifier stage drawn. The gain is minus g m R D here."),
            "swapped": add_item(env.st, pid, f"{Q_SAMPLING} {A_SAMPLING}"),
+           "middle": add_item(env.st, pid, "Q5. The figure shows a capacitor charged from rest through a resistor. "
+                                           "Derive the time constant of the RC circuit when charging. It is R times C."),
            "rule": add_item(env.st, pid, f"{Q_BRIDGE} Sol: {A_BRIDGE}")}
     q_copied = "Derive the expression for the ripple factor of a capacitor filter used after a rectifier."
     env.model.answers.update({
         "ripple factor": {"question": q_copied, "answer": "The ripple factor is one over four root three f C R for the capacitor filter."},
         "amplifier stage": {"question": "Derive the voltage gain of a common source amplifier with a resistive load.",
                             "answer": "The gain is minus g m R D here."},
-        "sampling theorem": {"question": A_SAMPLING, "answer": Q_SAMPLING}})
+        "sampling theorem": {"question": A_SAMPLING, "answer": Q_SAMPLING},
+        # copied letter for letter, but cut from the middle of the item: the question must begin the item
+        "time constant": {"question": "Derive the time constant of the RC circuit when charging.", "answer": "It is R times C."}})
     j = env.c.post(f"{B}/solutions", json={"use_model": True}).json()
     envelope(j)
-    assert env.model.calls == [] and j["would_ask"] == 3 and j["split_by_rule"] == 1      # a look never asks the model
+    assert env.model.calls == [] and j["would_ask"] == 4 and j["split_by_rule"] == 1      # a look never asks the model
     j = env.c.post(f"{B}/solutions", json={"use_model": True, "apply": True}).json()
     envelope(j)
-    assert (j["split_by_rule"], j["split_by_model"], j["dropped"], j["asked"], j["written"]) == (1, 1, 2, 3, 2)
-    assert len(env.model.calls) == 3 and all(Q_BRIDGE not in u for _, u in env.model.calls)   # the rule's item is not sent
+    assert (j["split_by_rule"], j["split_by_model"], j["dropped"], j["asked"], j["written"]) == (1, 1, 3, 4, 2)
+    assert len(env.model.calls) == 4 and all(Q_BRIDGE not in u for _, u in env.model.calls)   # the rule's item is not sent
     by = {q["split_of"]: q for q in env.st.list_questions(paper_id=pid) if q.get("origin") == "solution"}
     assert set(by) == {ids["copied"], ids["rule"]}
-    assert (by[ids["copied"]]["text"], by[ids["copied"]]["split_source"]) == (q_copied, "fake:test-model")
+    assert (by[ids["copied"]]["text"], by[ids["copied"]]["split_source"], by[ids["copied"]]["split_marker"]) == \
+        (q_copied, "fake:test-model", "model")
     assert by[ids["rule"]]["split_source"] == "rule"
+    # what the model refused is remembered on the item and not sent to the same model again
+    for k in ("invented", "swapped", "middle"):
+        assert env.st.get_question(ids[k])["split_tried"] == "fake:test-model"
+    j = env.c.post(f"{B}/solutions", json={"use_model": True, "apply": True}).json()
+    assert j["already_tried"] == 3 and j["asked"] == 0 and len(env.model.calls) == 4 and "not sent again" in j["reason"]
+    env.mp.setattr(prep, "_cli", lambda: fake_cli(name="another:model"))
+    j = env.c.post(f"{B}/solutions", json={"use_model": True, "apply": True}).json()
+    assert j["already_tried"] == 0 and j["asked"] == 3                          # another model may still be asked
 
 
 def test_a_failed_call_is_counted_and_an_item_too_long_is_not_sent(env):
@@ -290,7 +341,7 @@ def test_409_while_the_preparation_run_goes(env):
 # ------------------------------------------------------------------ the split question in every counted view
 def split_and_tag(env):
     pid = sheet(env.st)
-    item = add_item(env.st, pid, f"{Q_SAMPLING} Sol: {A_SAMPLING}")
+    item = add_item(env.st, pid, f"{Q_SAMPLING}\nSol: {A_SAMPLING}")                         # a marker opening a line
     plain = add_item(env.st, pid, f"Q9. {Q_SAMPLING} Explain with a sketch as well.")       # no marker: stays an item
     env.c.post(f"{B}/solutions", json={"apply": True})
     split = next(q for q in env.st.list_questions(paper_id=pid) if q.get("split_of") == item)
@@ -320,7 +371,48 @@ def test_a_split_question_of_ocr_text_is_still_not_trusted(env):
     env.c.post(f"{B}/solutions", json={"apply": True})
     sq = next(q for q in env.st.list_questions(paper_id=pid) if q.get("split_of") == item)
     assert sq["ocr_confidence"] == 0.8
-    assert prep.why_not_trusted({**sq, "unit": 1, "topic": "aliasing"}, env.st.get_paper(pid)) == "not from a text layer"
+    sq = {**sq, "split_marker": "line", "unit": 1, "topic": "aliasing"}
+    assert prep.why_not_trusted(sq, env.st.get_paper(pid)) == "not from a text layer"
+
+
+def test_only_a_cut_at_a_marker_opening_a_line_is_accepted_by_rule(env):
+    pid = sheet(env.st)
+    line = add_item(env.st, pid, f"{Q_SAMPLING}\nSol: {A_SAMPLING}")
+    inline = add_item(env.st, pid, f"Q2. {Q_SAMPLING} Explain it once more. Sol: {A_SAMPLING}")
+    env.c.post(f"{B}/solutions", json={"apply": True})
+    by = {q["split_of"]: q for q in env.st.list_questions(paper_id=pid) if q.get("origin") == "solution"}
+    assert (by[line]["split_marker"], by[inline]["split_marker"]) == ("line", "inline")
+    env.c.post(f"{B}/tags", json={"subject": "signals", "apply": True})
+    paper = env.st.get_paper(pid)
+    assert prep.why_not_trusted(env.st.get_question(by[inline]["id"]), paper) == "split from a solution sheet"
+    assert prep.why_not_trusted({**env.st.get_question(by[line]["id"]), "split_marker": "model"}, paper) == \
+        "split from a solution sheet"
+    assert prep.why_not_trusted(env.st.get_question(by[line]["id"]), paper) == ""
+    prep.set_policy(env.st, True)
+    j = env.c.post(f"{B}/accept", json={"subject": "signals"}).json()
+    assert j["accepted"] == 1 and j["held"]["split from a solution sheet"] == 1
+    assert env.st.get_question(by[inline]["id"])["status"] == "pending"
+
+
+def test_two_writing_calls_at_once_split_an_item_once(env):
+    pid, _ = seed(env.st)
+    gate, entered = threading.Event(), threading.Event()
+    real = Store.add_questions
+
+    def slow(self, p, d, taken=None):
+        entered.set()
+        gate.wait(10)
+        return real(self, p, d, taken=taken)
+    env.mp.setattr(Store, "add_questions", slow)
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("a", env.c.post(f"{B}/solutions", json={"apply": True})))
+    t.start()
+    assert entered.wait(10)
+    second = env.c.post(f"{B}/solutions", json={"apply": True})
+    gate.set()
+    t.join(10)
+    assert second.status_code == 409 and out["a"].status_code == 200 and out["a"].json()["written"] == 2
+    assert sum(1 for q in env.st.list_questions(paper_id=pid) if q.get("origin") == "solution") == 2
 
 
 def test_r65_counts_the_split_questions_apart_and_never_the_items(env):
@@ -376,7 +468,8 @@ def test_patterns_count_a_split_question_for_its_topic_but_never_the_sheet_as_a_
     assert (t["k"], t["n"], ps["n_papers"]) == (1, 1, 1)                        # the sheet is not one of the N, nor a k
     assert sq in t["questions"] and q1 in t["questions"] and plain not in t["questions"] and t["from_solutions"] == 1
     assert ps["n_questions"] == 2 and ps["n_from_solutions"] == 1 and [p["id"] for p in ps["papers"]] == [p1]
-    assert t["marks_weight"]["max"] == 1.0                                       # the split question is all of its sheet's marks
+    # a sheet is not a sitting: only the paper gives a marks-weight entry, 5 of its 20 marks (the sheet's would be 1.0)
+    assert t["marks_weight"] == {"mean": 0.25, "min": 0.25, "max": 0.25}
     assert "set in 1 of 1" in ps["sentence"] and "1 counted question was read out of solution sheets" in ps["sentence"]
     assert not FORBIDDEN.search(ps["sentence"])
 
@@ -389,6 +482,7 @@ def test_patterns_with_only_a_solution_sheet_claim_no_paper(env):
     assert (ps["n_papers"], t["k"], t["n"], t["from_solutions"]) == (0, 0, 0, 1)
     assert ps["sentence"].startswith("No paper on file sets a counted topic") and "set in" not in ps["sentence"]
     assert "read out of solution sheets and counts in no paper" in ps["sentence"]
+    assert t["marks_weight"] == {"mean": None, "min": None, "max": None}        # no sitting, so no weight
 
 
 # ------------------------------------------------------------------ the step of the run
@@ -396,14 +490,14 @@ def test_the_run_takes_solutions_after_reread_and_before_tags(env):
     assert prep.check_steps(["accept", "tags", "solutions", "reread", "subjects", "levels"]) == \
         ["subjects", "reread", "solutions", "tags", "levels", "accept"]
     pid = sheet(env.st)
-    item = add_item(env.st, pid, f"{Q_SAMPLING} Sol: {A_SAMPLING}")
+    item = add_item(env.st, pid, f"{Q_SAMPLING}\nSol: {A_SAMPLING}")
     add_item(env.st, pid, NO_MARKER)
     prep.set_policy(env.st, True)
     r = env.c.post(f"{B}/run", json={"steps": ["accept", "tags", "solutions"]})
     assert r.status_code == 200, r.text
     job = env.app.state.pyq_prep_job.wait(60)
     assert job["status"] == "done" and job["steps"] == ["solutions", "tags", "accept"] and job["failures"] == 0
-    assert job["results"]["solutions"]["all"]["split_by_rule"] == 1 and job["results"]["solutions"]["all"]["no_marker"] == 1
+    assert job["results"]["solutions"]["split_by_rule"] == 1 and job["results"]["solutions"]["no_marker"] == 1
     assert env.model.calls == []                                                 # rule only: the run has no use_model
     sq = next(q for q in env.st.list_questions(paper_id=pid) if q.get("split_of") == item)
     assert (sq["tag_source"], sq["status"], sq["accepted_by"]) == ("rule", "accepted", "rule")
@@ -419,8 +513,20 @@ def test_the_run_with_the_model_sends_what_the_rule_left(env):
     r = env.c.post(f"{B}/run", json={"steps": ["solutions"], "subjects": ["signals"], "use_model": True})
     assert r.status_code == 200, r.text
     job = env.app.state.pyq_prep_job.wait(60)
-    assert job["status"] == "done" and job["results"]["solutions"]["signals"]["split_by_model"] == 1
+    assert job["status"] == "done" and job["results"]["solutions"]["split_by_model"] == 1
     assert job["done"] == job["total"] == 1
+
+
+def test_the_run_makes_one_split_call_for_all_its_subjects(env, monkeypatch):
+    sheet(env.st)
+    sheet(env.st, "Circuits answer key", "circuits")
+    calls = []
+    real = solutions.split
+    monkeypatch.setattr(solutions, "split", lambda *a, **k: calls.append(k.get("subjects")) or real(*a, **k))
+    r = env.c.post(f"{B}/run", json={"steps": ["solutions"], "subjects": ["signals", "circuits"]})
+    assert r.status_code == 200, r.text
+    assert env.app.state.pyq_prep_job.wait(60)["status"] == "done"
+    assert calls == [{"signals", "circuits"}]
 
 
 # ------------------------------------------------------------------ a sheet paired with a paper on file
@@ -464,3 +570,60 @@ def test_a_split_made_before_a_pairing_is_kept_and_counted_as_overlap(env):
     env.st.get_question(sq)                                                       # nothing was deleted
     j = env.c.post(f"{B}/solutions", json={"apply": True}).json()
     assert j["paired_skipped"] == 1 and j["written"] == 0
+
+
+# ------------------------------------------------------------------ reading a split sheet again (R-67)
+def split_sheet_on_file(env, tmp_path):
+    from jarvis_app.ww_pyq import ingest
+    from pyq_fixtures import BY_NAME, build_pdf
+    path = build_pdf(BY_NAME["signals_basic"], tmp_path / "in")
+    pid = ingest.ingest_pdf(path, store=env.st, meta={"title": "Signals CIE2 solution", "subject": "signals"})["paper"]["id"]
+    env.st.update_paper(pid, {"role": "solution", "role_source": "rule"})
+    items = env.st.list_questions(paper_id=pid)
+    splits = env.st.add_questions(pid, [
+        {"text": f"Split question number {n} read out of the item before it, invented.", "text_status": "verified",
+         "origin": "solution", "split_source": "rule", "split_marker": "line", "split_of": items[n]["id"],
+         "answer_text": "An invented answer.", "answer_source": "solution sheet"} for n in (0, 1)])
+    return pid, items, splits
+
+
+def old_text(st, pid, change_item=None):
+    """What an older reader left: the items without marks, and one item's text read differently."""
+    rows = st.list_questions(paper_id=pid)
+    for q in rows:
+        if q.get("origin") != "solution":
+            q["marks"], q["marks_source"] = None, "missing"
+            if q["id"] == change_item:
+                q["text"] = q["text"] + " (read differently once)"
+    st._save(st._qpath(pid), rows)
+
+
+def test_a_split_sheet_whose_items_read_the_same_is_left_alone(env, tmp_path):
+    pid, items, splits = split_sheet_on_file(env, tmp_path)
+    snap = (env.st.root / "questions" / f"{pid}.json").read_text(encoding="utf-8")
+    r = prep.reread(env.st, [pid], True)[0]
+    assert r["changed"] is False and "same questions" in r["reason"] and r["questions_before"] == len(items)
+    assert (env.st.root / "questions" / f"{pid}.json").read_text(encoding="utf-8") == snap
+
+
+def test_reading_a_split_sheet_again_carries_the_splits_of_unchanged_items(env, tmp_path):
+    pid, items, splits = split_sheet_on_file(env, tmp_path)
+    old_text(env.st, pid, change_item=items[1]["id"])
+    dry = prep.reread(env.st, [pid], False)[0]
+    assert (dry["changed"], dry["splits_carried"], dry["splits_dropped"]) == (True, 1, 1)
+    r = prep.reread(env.st, [pid], True)[0]
+    assert (r["changed"], r["splits_carried"], r["splits_dropped"]) == (True, 1, 1) and "1 dropped" in r["reason"]
+    now = env.st.list_questions(paper_id=pid)
+    kept = [q for q in now if q.get("origin") == "solution"]
+    assert [q["id"] for q in kept] == [splits[0]]                               # same id: no new split, no model call
+    target = next(q for q in now if q["id"] == kept[0]["split_of"])
+    assert target.get("origin") != "solution" and target["text"] == items[0]["text"] and target["id"] != items[0]["id"]
+    assert len([q for q in now if q.get("origin") != "solution"]) == len(items)
+
+
+def test_a_split_he_accepted_still_holds_the_sheet(env, tmp_path):
+    pid, items, splits = split_sheet_on_file(env, tmp_path)
+    old_text(env.st, pid)
+    env.st.update_question(splits[0], {"status": "accepted", "marks": 5})
+    r = prep.reread(env.st, [pid], True)[0]
+    assert r["changed"] is False and "1 accepted" in r["reason"]

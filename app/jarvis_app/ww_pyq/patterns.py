@@ -9,12 +9,12 @@ the number of papers with at least one accepted question; the interval says how 
 trusted with that few papers (Wilson, because it stays inside 0..1 and is honest at k = 0 and k = N,
 where the plain normal interval is not). Nothing is a forecast: the sentence restates the counts.
 A solution sheet is not a paper that was set: it is never one of the N and never adds to a k. The questions split out of
-its items (wave EW14 W4) are counted questions of their topics (`questions`, typical marks, marks weight,
-`from_solutions`), and the sentence says how many there are and that they count in no paper (see _evidence).
-A sheet's own entry in a topic's marks weight is no double count because R-86 splits only sheets NOT paired with a
-paper on file: a paired sheet's questions already stand on the paper it answers, and splitting it would count their
-marks weight twice and set the same question twice on one evening sheet. A split made before a later pairing is kept
-and counted by R-65 as `split_and_paired`, so the overlap is shown, not hidden.
+its items (wave EW14 W4) are counted questions of their topics (`questions`, typical marks, `from_solutions`), and the
+sentence says how many there are and that they count in no paper (see _evidence). A sheet adds NO marks-weight entry:
+marks weight is a share of one sitting's marks, and a sheet's only "total" would be the sum of its split questions, so
+one split question would give its topic a weight of 1.0 (29 Nov review). R-86 splits only sheets NOT paired with a
+paper on file (a paired sheet's questions already stand on that paper; a split would set the same question twice on one
+evening sheet); a split made before a later pairing is kept and counted by R-65 as `split_and_paired`.
 
 Only ACCEPTED questions that carry a unit and a topic are counted (a pending or rejected question
 is not evidence, an untagged one has no topic); the untagged accepted ones are counted in
@@ -89,9 +89,9 @@ def _evidence(qs: list[Question], papers: list[PaperMeta]) -> tuple[list[Questio
     never see them.
 
     A question split out of a sheet's item (origin "solution", wave EW14 W4, roles.counts_as_question) is kept: it adds to
-    its topic's question list, typical marks and marks weight. The sheet itself is NOT a paper that was set, so it is
+    its topic's question list and typical marks. The sheet itself is NOT a paper that was set, so it is
     left out of the papers: it never adds to N, to a topic's k ("set in k of N papers"), to the years, pairs or quiet
-    topics, and no sentence claims a paper for its questions. Returns (questions, papers, ids of the solution sheets)."""
+    topics or the marks weight, and no sentence claims a paper for its questions. Returns (questions, papers, ids of the solution sheets)."""
     sheets = {p.get("id") for p in papers if p.get("role") == "solution"}
     by_id = {p.get("id"): p for p in papers}
     keep = [q for q in qs if q.get("not_question") is not True
@@ -161,9 +161,6 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
     for p in on_file:
         t = p.get("total_marks")
         totals[p["id"]] = float(t) if t else sum(_m(q) for q in accepted_all if q["paper_id"] == p["id"])
-    for sid in sheets:
-        # a sheet's printed total is the paper's it answers, not of the questions split out of it: what they add up to
-        totals[sid] = sum(_m(q) for q in accepted_all if q["paper_id"] == sid)
 
     by_topic: dict[str, list[Question]] = {}
     for q in counted:
@@ -172,10 +169,9 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
     paper_sets: dict[str, set] = {}
     for key, rows in by_topic.items():
         in_papers = sorted({q["paper_id"] for q in rows if q["paper_id"] in ids})       # k: papers set, never a sheet
-        in_sheets = sorted({q["paper_id"] for q in rows if q["paper_id"] in sheets})
         paper_sets[key] = set(in_papers)
         weights = []
-        for pid in in_papers + in_sheets:
+        for pid in in_papers:                          # a sheet is not a sitting: it adds no marks-weight entry
             if totals.get(pid):
                 weights.append(sum(_m(q) for q in rows if q["paper_id"] == pid) / totals[pid])
         lo, hi = wilson(len(in_papers), N)

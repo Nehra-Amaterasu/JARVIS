@@ -371,12 +371,15 @@ class Store:
         q["updated"] = _now()
         return self._question(q, paper_id)
 
-    def add_questions(self, paper_id: str, drafts: list[QuestionDraft]) -> list[str]:
+    def add_questions(self, paper_id: str, drafts: list[QuestionDraft], taken: Optional[set] = None) -> list[str]:
+        """`taken`: ids the caller already knows are in use (it read the store this call), so every question file is not
+        read again to find them (R-86 wrote one sheet after another and read all 89 files for each, 29 Nov review)."""
         with self._lock:
             if _check_id(paper_id) not in self._papers():
                 raise KeyError("No such paper.")
             rows = self._questions_of(paper_id)
-            taken = {q["id"] for q in self._all_ids()} | {q["id"] for q in rows}
+            known = set(taken) if taken is not None else {q["id"] for q in self._all_ids()}
+            taken = known | {q["id"] for q in rows}
             new = [self._draft(d, paper_id, taken) for d in drafts]        # all valid or none written
             self._save(self._qpath(paper_id), rows + new)
             return [q["id"] for q in new]

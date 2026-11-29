@@ -264,6 +264,9 @@ def register(app: FastAPI, svc, bus) -> None:
                            f"and {'its' if one else 'their'} answers wait for the key wave.")
             if r["already_split"]:
                 reason += f" {_plural(r['already_split'], 'item was', 'items were')} split before and {'is' if r['already_split'] == 1 else 'are'} skipped."
+            if r["already_tried"]:
+                reason += (f" {_plural(r['already_tried'], 'item was', 'items were')} not sent again: this model gave no "
+                           "split for it before.")
             state = "live" if r["papers"] else "waiting"
             if not r["papers"]:
                 reason = "No solution sheet on file" + (" for this subject." if sid else ".")

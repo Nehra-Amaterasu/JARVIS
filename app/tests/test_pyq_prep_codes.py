@@ -51,7 +51,7 @@ def env(tmp_path, monkeypatch):
     app = FastAPI()
     R.register(app, SimpleNamespace(plan=FakePlan()), SimpleNamespace(publish=lambda *a, **k: None))
     model = Picker({"ABC102 CIE2 2023": "signals", "ABC501 and ABC502 combined": "signals", "Mystery CIE2 2023 unit5": "signals",
-                    "Sem5 test": "lab"})
+                    "Sem5 test": "lab", "ABC102 and ABC103 combined": "signals"})
     app.state.pyq_prep_provider = model
     with TestClient(app) as c:
         yield SimpleNamespace(c=c, st=st, model=model)
@@ -79,17 +79,22 @@ def test_code_conflict_names_the_first_code_that_is_not_the_suggested_subjects()
     assert assign.code_conflict({"title": "ABC-502 test", "filename": ""}, "signals", SUBS) == "abc502"    # another subject's
     assert assign.code_conflict({"title": "ABC501 test", "filename": ""}, "lab", SUBS) == "abc501"         # one with no code
     assert assign.code_conflict({"title": "ABC102", "filename": ""}, "signals", {"x": {"code": "EC"}}) == ""   # no shape: silent
+    # two codes: the suggested subject's among them keeps it; all foreign drops it (the first in order is named)
+    assert assign.code_conflict({"title": "ABC501 and ABC502", "filename": ""}, "signals", SUBS) == ""
+    assert assign.code_conflict({"title": "ABC102 with ABC501", "filename": ""}, "signals", SUBS) == ""
+    assert assign.code_conflict({"title": "ABC502 and ABC102", "filename": ""}, "signals", SUBS) == "abc102"
 
 
 def test_a_model_pick_against_the_papers_code_is_dropped_and_counted(env):
-    ids = {"wrong": paper(env.st, "ABC102 CIE2 2023"), "other": paper(env.st, "ABC501 and ABC502 combined"),
-           "nocode": paper(env.st, "Mystery CIE2 2023 unit5")}
+    ids = {"wrong": paper(env.st, "ABC102 CIE2 2023"), "foreign": paper(env.st, "ABC102 and ABC103 combined"),
+           "right": paper(env.st, "ABC501 and ABC502 combined"), "nocode": paper(env.st, "Mystery CIE2 2023 unit5")}
     j = env.c.post(f"{B}/subjects", json={"use_model": True, "apply": True}).json()
     assert not FORBIDDEN.search(json.dumps(j))
     by = {r["paper"]: r for r in j["items"]}
-    assert j["counts"]["dropped_by_code"] == 2 and j["counts"]["model"] == 1
+    assert j["counts"]["dropped_by_code"] == 2 and j["counts"]["model"] == 2
     assert by[ids["wrong"]]["subject"] == "" and by[ids["wrong"]]["dropped_by_code"] == {"subject": "signals", "code": "abc102"}
-    assert by[ids["other"]]["subject"] == "" and by[ids["other"]]["dropped_by_code"]["code"] == "abc502"
+    assert by[ids["foreign"]]["subject"] == "" and by[ids["foreign"]]["dropped_by_code"]["code"] == "abc102"
+    assert (by[ids["right"]]["subject"], by[ids["right"]]["rule"]) == ("signals", "model")      # its own code is there
     assert (by[ids["nocode"]]["subject"], by[ids["nocode"]]["rule"]) == ("signals", "model")    # noise in the title: kept
     assert "subject_suggestion" not in env.st.get_paper(ids["wrong"])
     assert env.st.get_paper(ids["nocode"])["subject_suggestion"] == "signals"

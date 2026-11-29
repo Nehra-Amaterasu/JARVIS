@@ -46,7 +46,8 @@ def env(tmp_path, monkeypatch):
         _q(), _q()])                                           # accepted and rejected below
     st.update_question(ids[6], {"status": "accepted"})
     st.update_question(ids[7], {"status": "rejected"})
-    sol = st.add_questions(_paper(st, 2, role="solution"), [_q()])
+    # a plain item of a solution sheet, and a question split out of one at an inline marker (wave EW14 W4)
+    sol = st.add_questions(_paper(st, 2, role="solution"), [_q(), _q(origin="solution", split_marker="inline")])
     notes = st.add_questions(_paper(st, 3, role="notes"), [_q()])
     nosub = st.add_questions(_paper(st, 4, subject=""), [_q()])
     monkeypatch.setattr(R, "_store", lambda: st)
@@ -54,7 +55,8 @@ def env(tmp_path, monkeypatch):
     R.register(app, None, None)
     want = {ids[0]: "", ids[1]: "40 characters or fewer", ids[2]: "not a question", ids[3]: "no marks",
             ids[4]: "no unit and topic", ids[5]: "not from a text layer", ids[6]: None, ids[7]: None,
-            sol[0]: "a solution sheet", notes[0]: "notes, not a paper", nosub[0]: "no subject"}
+            sol[0]: "a solution sheet", sol[1]: "split from a solution sheet", notes[0]: "notes, not a paper",
+            nosub[0]: "no subject"}
     return TestClient(app), st, want
 
 
@@ -70,18 +72,18 @@ def test_every_question_carries_held_and_pending_ones_say_the_first_reason(env):
 def test_held_1_and_0_filter_and_total_and_counts_follow_the_filter(env):
     c, st, want = env
     j = c.get(f"{P}/questions", params={"held": "1", "limit": 500}).json()
-    assert j["total"] == 8 and {q["held"] for q in j["items"]} == set(R.HELD_REASONS)
-    assert sum(j["held_counts"].values()) == 8
+    assert j["total"] == 9 and {q["held"] for q in j["items"]} == set(R.HELD_REASONS)
+    assert sum(j["held_counts"].values()) == 9
     j = c.get(f"{P}/questions", params={"held": "0"}).json()
     assert j["total"] == 1 and [q["held"] for q in j["items"]] == [""] and j["held_counts"] == {}
     # the counts are over the whole filter, not one page
     j = c.get(f"{P}/questions", params={"held": "1", "limit": 2, "offset": 1}).json()
-    assert len(j["items"]) == 2 and j["total"] == 8 and sum(j["held_counts"].values()) == 8
+    assert len(j["items"]) == 2 and j["total"] == 9 and sum(j["held_counts"].values()) == 9
     # held with another filter: accepted questions carry null, so none is held
     j = c.get(f"{P}/questions", params={"held": "1", "status": "accepted"}).json()
     assert j["total"] == 0 and j["items"] == [] and j["held_counts"] == {}
     j = c.get(f"{P}/questions", params={"subject": "signals", "held": "1"}).json()
-    assert j["total"] == 7 and "no subject" not in j["held_counts"]
+    assert j["total"] == 8 and "no subject" not in j["held_counts"]
     for bad in ("2", "yes", "true"):
         assert c.get(f"{P}/questions", params={"held": bad}).status_code == 400, bad
 
@@ -122,7 +124,8 @@ def _returned_reasons() -> set:
     return out
 
 
-def test_the_eight_reasons_are_exactly_the_ones_prep_returns_for_a_pending_question():
+def test_the_nine_reasons_are_exactly_the_ones_prep_returns_for_a_pending_question():
     # if prep.why_not_trusted gains, loses or rewords a reason, R-06 and the screen must change with it
     assert _returned_reasons() - {"", "not pending"} == set(R.HELD_REASONS)
-    assert len(R.HELD_REASONS) == 8 and prep.MIN_TEXT == 40
+    assert len(R.HELD_REASONS) == 9 and prep.MIN_TEXT == 40
+    assert R.HELD_REASONS[:2] == ("a solution sheet", "split from a solution sheet")    # in prep's order

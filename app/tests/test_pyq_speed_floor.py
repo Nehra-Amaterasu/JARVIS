@@ -166,6 +166,19 @@ def test_r65_prep_counts_reads_each_question_file_at_most_once(env):
     assert most <= 1, f"/prep: one question file read {most} times in one call"
 
 
+@pytest.mark.parametrize("body", [{}, {"apply": True}, {"subject": "maths", "apply": True}])     # every sheet is maths'
+def test_r86_reads_each_question_file_at_most_once(env, body):
+    # the sheets of this store have no answer marker, so an apply writes nothing and the shared store stays as built;
+    # a sheet that is written is read once more by add_questions itself (test_pyq_solutions counts that case)
+    c, st, reads = env
+    reads.clear()
+    r = c.post(f"{B}/prep/solutions", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["papers"] == 10 and r.json()["written"] == 0
+    most = max(reads.values(), default=0)
+    assert most <= 1, f"R-86 {body}: one question file read {most} times in one call"
+
+
 def test_the_store_really_has_the_floor_s_size(env):
     c, st, _ = env
     assert len(st.list_papers()) == PAPERS and len(st.list_questions()) == PAPERS * PER_PAPER

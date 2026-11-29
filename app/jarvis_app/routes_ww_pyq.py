@@ -49,7 +49,7 @@ def _store():
 
 # The reasons acceptance by rule (R-70, prep.why_not_trusted) gives for a pending question it will not take, in the
 # order it checks them; R-06 prints them as `held` word for word (wave EW14 W2). A test pins this set to prep.py.
-HELD_REASONS = ("a solution sheet", "notes, not a paper", "not from a text layer", "40 characters or fewer",
+HELD_REASONS = ("a solution sheet", "split from a solution sheet", "notes, not a paper", "not from a text layer", "40 characters or fewer",
                 "not a question", "no subject", "no marks", "no unit and topic")
 
 

@@ -4,7 +4,7 @@
 // It checks the keyboard path end to end (stage, drawer, Esc back), the geometry (readable, 44 px, no sideways scroll, no inner scroll on
 // the laptop canvas, no name cut by the stage), and that an idle stage costs zero animation frames.
 // 29 Nov (the graph rebuild, plan row V10): the grove is the graph itself, so the ring of ten seed buttons and its arrow keys are gone;
-// a tree opens from the Tree list instead of a seed, and the names are the stage's own name layer (.gl), not labels inside each node.
+// a tree opens from the Tree list instead of a seed, and the names are the stage's own name layer (.gnm), not labels inside each node.
 // T01_SHOTS=<folder> writes one PNG per state and size (outside the repository).
 //
 // Own ports: WW_SANDBOX_PORT=8825 WW_PREVIEW_PORT=5225 WW_SANDBOX_DIR=<scratch> npx playwright test e2e/t01-tree.spec.ts

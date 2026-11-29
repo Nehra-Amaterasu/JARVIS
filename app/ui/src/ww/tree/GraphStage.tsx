@@ -289,7 +289,7 @@ export function GraphStage({ graph, mode, derived, ledgerState, selected, onSele
             const LH = lineH(l.size)
             const h = l.lines.length * LH
             return (
-              <text key={l.id} className={`gl gl-${l.kind}`} data-label-for={l.id} data-node-kind={l.id === graph.root ? 'root' : graph.byId.get(l.id)?.kind} data-deg={l.deg.toFixed(2)} data-pinned={l.pinned ? 'true' : undefined} data-sel={l.id === selected ? 'true' : undefined}
+              <text key={l.id} className={`gnm gnm-${l.kind}`} data-label-for={l.id} data-node-kind={l.id === graph.root ? 'root' : graph.byId.get(l.id)?.kind} data-deg={l.deg.toFixed(2)} data-pinned={l.pinned ? 'true' : undefined} data-sel={l.id === selected ? 'true' : undefined}
                 x={l.x} y={l.y} textAnchor={l.anchor} transform={Math.abs(l.deg) > 0.01 ? `rotate(${l.deg.toFixed(2)} ${l.x.toFixed(1)} ${l.y.toFixed(1)})` : undefined}
                 style={{ fontSize: `${l.size}px`, fontWeight: l.weight }}>
                 {l.lines.map((s, i) => <tspan key={i} x={l.x} y={l.y - h / 2 + LH * i + LH * 0.76}>{s}</tspan>)}

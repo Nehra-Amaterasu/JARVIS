@@ -55,10 +55,12 @@
 :root[data-look='v3'] .tg-v3 .gs .tree-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: 50%; }
 
 /* names: 12 px at every zoom, on a halo of the tray's own colour so an edge under a name never cuts it */
-.gl { font-family: var(--font-ui); fill: var(--ink-1); stroke: var(--gs-halo); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; pointer-events: none; user-select: none; }
-.gl-node { fill: var(--ink-1); }
-.gl-rim { fill: var(--ink-2); }
-.gl[data-sel='true'] { fill: var(--ink-1); font-weight: 700; }
+/* the class is .gnm, not .gl: .gl is the gallery's root, and pointer-events: none on it switched off every click in the gallery
+   (the whole browser run of 29 Nov timed out on each gallery entry it tried to open) */
+.gnm { font-family: var(--font-ui); fill: var(--ink-1); stroke: var(--gs-halo); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; pointer-events: none; user-select: none; }
+.gnm-node { fill: var(--ink-1); }
+.gnm-rim { fill: var(--ink-2); }
+.gnm[data-sel='true'] { fill: var(--ink-1); font-weight: 700; }
 
 /* the key row above the stage: six states, the two edges and his own skills */
 .tg-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-width: 0; }

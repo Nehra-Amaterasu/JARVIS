@@ -7,9 +7,16 @@
 // The one warm fill is "Accept all certain and review the rest": it takes only a RULE tag at margin 0.5 or more with its marks
 // found. J and K step, T puts the text beside the crop, R opens the rubric strip, Esc closes. The state is a pure reducer
 // (reviewModel.ts); the desk is optimistic (it answers at once) and tells the port after.
-import { useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
+//
+// V13, what the rule held back: on 28 Nov he accepted 65 questions on 13 papers unread in ten minutes. When the engine says, per
+// pending question, what acceptance by rule holds back (R-06 `held`, wave EW14), the desk opens on those exceptions only, each with
+// the engine's reason as text beside it, and keeps "the rule would take" and "all pending" one press away. The numbers are the
+// engine's totals for the whole paper (`heldTotals`, asked once on open and once after each of his writes, never on a clock), not a
+// count of what was loaded. In that mode the desk has no bulk accept: taking the rule's list is the switch on the Prepare face.
+// An older engine sends no `held`, and the desk is exactly as it was, with one line saying so.
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Button, PrimaryButton, Switch } from '../../../shared/kit'
+import { Button, PrimaryButton, Segmented, Switch } from '../../../shared/kit'
 import { Lamp, readingOf, type LampState } from '../../../shared/lamp'
 import { ExtractionTrace, eventClock } from '../papers/ExtractionTrace'
 import { LampWord } from '../../left/LampWord'
@@ -20,8 +27,27 @@ import { CropCard } from './CropCard'
 import { RubricChips } from './RubricChips'
 import { TagChip } from './TagChip'
 import { dragCorner, moveEdge, EDGE_STEP_PX, type ArrowKey, type Box, type Corner } from './cropModel'
-import { certain, initialReview, pending, reduceReview, rubricSum, UNDO_MS, type ReviewAction, type ReviewItem } from './reviewModel'
+import { certain, initialReview, pending, reduceReview, rubricSum, shown, UNDO_MS, type ReviewAction, type ReviewItem } from './reviewModel'
 import { provenanceWords } from '../adapters/pyqMap'
+import type { HeldTotals } from '../adapters/pyqHeld'
+import type { ClientReply } from '../adapters/types'
+
+/** Which pending questions the desk shows when the engine says what the rule holds back. */
+export type HeldFilter = 'held' | 'take' | 'all'
+
+/** The ids a filter shows, from each question's own `held` as the engine read it (a reason narrows "held" to that reason). */
+export function heldScope(items: readonly ReviewItem[], filter: HeldFilter, why: string | null): string[] {
+  return items.filter((i) => {
+    if (typeof i.held !== 'string') return false
+    if (filter === 'held') return i.held !== '' && (!why || i.held === why)
+    if (filter === 'take') return i.held === ''
+    return true
+  }).map((i) => i.id)
+}
+
+/** Where acceptance by rule lives, said whenever the rule would take any question here. */
+export const RULE_SWITCH = 'Acceptance by rule is the switch on the Prepare face, under Acceptance by rule; this desk accepts one question at a time.'
+export const TOO_OLD = 'This engine does not say what the rule holds back, so the desk shows every question as before.'
 
 export interface ReviewDeskProps {
   questions: readonly QuestionRow[]
@@ -38,8 +64,10 @@ export interface ReviewDeskProps {
   ocrMissing?: boolean
   /** The local model is busy: tags come from rules only (WAITING). */
   modelBusy?: boolean
-  /** Told of every decision after the desk has applied it. */
-  onDecide?: (d: Decision) => void
+  /** Told of every decision after the desk has applied it. A promise is the write: the held totals are read again once it settles. */
+  onDecide?: (d: Decision) => void | Promise<unknown>
+  /** The engine's totals of what the rule holds back on this desk's paper (V13). Absent: the desk never speaks of it. */
+  heldTotals?: (signal?: AbortSignal) => Promise<ClientReply<HeldTotals>>
   /** Told when a crop box was released after a move. */
   onCrop?: (qid: string, bbox: Box) => void
   onDraftPoints?: (qid: string) => void
@@ -101,13 +129,41 @@ function Field({ name, chip, children }: { name: string; chip: TagSource; childr
 }
 
 export function ReviewDesk({
-  questions, topics, events, state = 'live', reason, paperLabel, pageImg, ocrMissing, modelBusy, onDecide, onCrop, onDraftPoints, onClose,
+  questions, topics, events, state = 'live', reason, paperLabel, pageImg, ocrMissing, modelBusy, onDecide, heldTotals, onCrop, onDraftPoints, onClose,
   modal, undoMs = UNDO_MS, now = Date.now, defaultSideBySide, defaultRubric, defaultEditing, startId,
 }: ReviewDeskProps) {
+  // the engine sends `held` on its rows (wave EW14): the desk opens on what the rule held back. A desk opened at one question (a
+  // Strata cell) opens on every pending question instead, so the question he pressed is on screen.
+  const rowsSayHeld = useMemo(() => questions.some((q) => q.held !== undefined), [questions])
+  const [totals, setTotals] = useState<ClientReply<HeldTotals> | null>(null)
+  const engineTooOld = !!heldTotals && questions.length > 0 && (!rowsSayHeld || (totals?.data != null && !totals.data.supported))
+  const heldOn = !!heldTotals && rowsSayHeld && !engineTooOld
+  const [filter, setFilter] = useState<HeldFilter>(() => (startId ? 'all' : 'held'))
+  const [why, setWhy] = useState<string | null>(null)
   const [rs, dispatch] = useReducer(reduceReview, null, () => {
     const s0 = initialReview(questions)
-    return startId && s0.items.some((i) => i.id === startId) ? { ...s0, cursorId: startId } : s0
+    const s1 = heldTotals && rowsSayHeld ? reduceReview(s0, { type: 'scope', ids: heldScope(s0.items, startId ? 'all' : 'held', null) }) : s0
+    return startId && s1.items.some((i) => i.id === startId) ? { ...s1, cursorId: startId } : s1
   })
+  // the filter decides the scope; a decision does not (an accepted question stays where he left it until he changes the filter)
+  useEffect(() => {
+    dispatch({ type: 'scope', ids: heldOn ? heldScope(rs.items, filter, why) : null })
+  }, [heldOn, filter, why]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the totals: once when the desk opens, and once after each write he made (reread), never on a clock (plan row V14)
+  // (the source is held in a ref: a caller that passes a new arrow on each render must not make the desk ask again)
+  const source = useRef(heldTotals)
+  source.current = heldTotals
+  const reading = useRef<AbortController | null>(null)
+  const reread = useCallback(() => {
+    const read = source.current
+    if (!read || !rowsSayHeld) return
+    reading.current?.abort()
+    const ctl = new AbortController()
+    reading.current = ctl
+    void read(ctl.signal).then((r) => { if (!ctl.signal.aborted) setTotals(r) })
+  }, [rowsSayHeld])
+  useEffect(() => { reread(); return () => reading.current?.abort() }, [reread])
   const [side, setSide] = useState(!!defaultSideBySide)
   const [rubric, setRubric] = useState(!!defaultRubric)
   const [editing, setEditing] = useState(!!defaultEditing)
@@ -123,11 +179,13 @@ export function ReviewDesk({
   const scaleOf = () => ({ x: (sheet.current?.clientWidth || PAGE.w * FALLBACK_SCALE) / PAGE.w, y: (sheet.current?.clientHeight || PAGE.h * FALLBACK_SCALE) / PAGE.h })
 
   const cur = rs.items.find((i) => i.id === rs.cursorId) ?? null
+  const list = shown(rs)
   const waiting = pending(rs)
-  const sure = certain(rs)
-  const done = rs.items.length - waiting.length
+  // no bulk accept while the engine says what the rule holds back: the rule's list is taken on the Prepare face, not here
+  const sure = heldOn ? [] : certain(rs)
+  const done = list.length - waiting.length
   const topic = (id: string) => topics.find((t) => t.id === id)
-  const sameFile = useMemo(() => rs.items.filter((i) => i.paperId === (cur?.paperId ?? rs.items[0]?.paperId)), [rs.items, cur?.paperId])
+  const sameFile = useMemo(() => list.filter((i) => i.paperId === (cur?.paperId ?? list[0]?.paperId)), [list, cur?.paperId])
   const boxOf = (i: ReviewItem): Box => boxes[i.id] ?? i.crop.bbox ?? [20, 12 + sameFile.indexOf(i) * 66, 460, 56]
 
   // an open edit follows the question under the cursor
@@ -147,7 +205,11 @@ export function ReviewDesk({
 
   const act = (a: ReviewAction, d?: Decision, spoken?: string) => {
     dispatch(a)
-    if (d) onDecide?.(d)
+    if (d) {
+      const w = onDecide?.(d)
+      // a write changes what the rule holds back: the totals are read once more after it lands (merge and split write nothing yet)
+      if (heldOn && d.kind !== 'merge' && d.kind !== 'split') void Promise.resolve(w).then(reread, reread)
+    }
     if (spoken) setSay(spoken)
   }
   const accept = () => { if (cur && cur.status !== 'accepted' && !cur.notQuestion) act({ type: 'accept' }, { kind: 'accept', qid: cur.id }, `Accepted ${cur.number}. ${Math.max(0, waiting.length - 1)} waiting.`) }
@@ -189,7 +251,7 @@ export function ReviewDesk({
     // a handle takes Shift+arrows itself
     if ((e.target as HTMLElement).dataset?.handle) return
     const k = e.key
-    if (e.shiftKey && k === 'A') { e.preventDefault(); acceptCertain(); return }
+    if (e.shiftKey && k === 'A') { e.preventDefault(); if (!heldOn) acceptCertain(); return }
     if (e.shiftKey) return
     // 28 Nov: Enter accepted a question, and the owner walked 65 questions on 13 papers into his real bank in ten minutes
     // by pressing it without reading. Accept is a letter of its own now, like every other decision on this desk; Enter on
@@ -235,6 +297,55 @@ export function ReviewDesk({
   const sum = cur ? rubricSum(cur) : null
   const pend = waiting.length
 
+  // ------------------------------------------------------------------ what the rule held back, in the engine's numbers
+  const t = totals?.data && totals.data.supported ? totals.data : null
+  const counted = (n: number | null | undefined) => (t && typeof n === 'number' ? ` (${n})` : '')
+  // what is still pending here, so a question he accepted a moment ago is not counted against the engine's fresh total
+  const loadedHeld = rs.items.filter((i) => i.status === 'pending' && typeof i.held === 'string' && i.held !== '').length
+  const loadedWhy = why ? rs.items.filter((i) => i.status === 'pending' && i.held === why).length : 0
+  const totalsFault = totals && !t && totals.state !== 'live' && totals.state !== 'simulated' ? totals : null
+  const emptyWords = !heldOn ? COPY.nothingToReview
+    : filter === 'held' ? (t && t.held === 0 ? 'Nothing is held back: the rule would take every pending question here.' : t ? 'None of the questions held back is loaded on this desk.' : 'Nothing is held back among the questions loaded here.')
+    : filter === 'take' ? 'The rule would take none of them: every pending question here is held back for a reason.'
+    : COPY.nothingToReview
+  const heldBar = heldOn && (
+    <div className="rv-held" data-filter={filter}>
+      <div className="rv-held-row">
+        <Segmented<HeldFilter>
+          variant="choice"
+          label="Which pending questions"
+          value={filter}
+          onChange={(f) => { setFilter(f); setWhy(null) }}
+          options={[
+            { id: 'held', label: `Held back${counted(t?.held)}` },
+            { id: 'take', label: `The rule would take${counted(t?.take)}` },
+            { id: 'all', label: `All pending${counted(t?.pending)}` },
+          ]}
+        />
+        {t && t.reasons.length > 0 && (
+          <div className="rv-why-list" role="group" aria-label="Held back, by the rule's reason">
+            {t.reasons.map((r) => (
+              <button key={r.reason} type="button" className="rv-why-key" aria-pressed={why === r.reason} data-reason={r.reason}
+                onClick={() => { setFilter('held'); setWhy(why === r.reason ? null : r.reason) }}>
+                {r.reason}: {r.n}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="rv-held-say" data-held-say="">
+        {totalsFault ? (
+          <span className="rv-note" data-state={totalsFault.state}><Lamp reading={readingOf({ state: totalsFault.state, reason: totalsFault.reason })} /><span>{totalsFault.reason}</span></span>
+        ) : why ? (
+          <span data-page-only="">This page only: the engine does not filter by reason, so these are the {loadedWhy} loaded here of the {t?.reasons.find((r) => r.reason === why)?.n ?? loadedWhy} it counts for "{why}".</span>
+        ) : t && filter === 'held' && loadedHeld !== t.held ? (
+          <span data-partial="">{loadedHeld} of the {t.held} held back are loaded on this desk.</span>
+        ) : null}
+        {t && (t.take ?? 0) > 0 && <span data-rule-switch="">The rule would take {t.take}. {RULE_SWITCH}</span>}
+      </p>
+    </div>
+  )
+
   return (
     <div
       ref={root}
@@ -252,13 +363,13 @@ export function ReviewDesk({
           <h2>Review desk</h2>
           <span className="rv-sub">{paperLabel ?? 'No paper chosen'}</span>
         </div>
-        <span className="rv-count" aria-label={`${done} of ${rs.items.length} reviewed`}>
-          <b>{countText(done, rs.items.length)}</b> reviewed
+        <span className="rv-count" aria-label={`${done} of ${list.length} reviewed`}>
+          <b>{countText(done, list.length)}</b> reviewed
         </span>
         <span className="rv-lamp">
           <Lamp reading={readingOf({ state, reason })} />
         </span>
-        <PrimaryButton
+        {!heldOn && <PrimaryButton
           claimId="review-accept-certain"
           rank="overlay"
           when={sure.length > 0}
@@ -269,15 +380,21 @@ export function ReviewDesk({
           aria-keyshortcuts="Shift+A"
         >
           {COPY.acceptCertain}{sure.length ? ` (${sure.length})` : ''}
-        </PrimaryButton>
+        </PrimaryButton>}
         {modal && <button type="button" className="rv-close" aria-label="Close the review desk" onClick={onClose}>×</button>}
       </header>
 
-      {(ocrMissing || modelBusy || rs.undo) && (
-        <div className="rv-strip" role="status">
-          {ocrMissing && <span className="rv-note" data-state="fault"><Lamp reading={readingOf({ state: 'fault', reason: COPY.ocrMissing })} /><span>{COPY.ocrMissing}</span></span>}
-          {modelBusy && <span className="rv-note" data-state="waiting"><Lamp reading={readingOf({ state: 'waiting', reason: COPY.rulesOnly })} /><span>{COPY.rulesOnly}</span></span>}
-          {rs.undo && <span className="rv-note rv-undo"><span>{COPY.rejected}</span><Button size="sm" onClick={undo} aria-keyshortcuts="U">{COPY.undo}</Button></span>}
+      {(heldBar || ocrMissing || modelBusy || rs.undo || engineTooOld) && (
+        <div className="rv-row2">
+          {heldBar}
+          {(ocrMissing || modelBusy || rs.undo || engineTooOld) && (
+            <div className="rv-strip" role="status">
+              {engineTooOld && <span className="rv-note" data-too-old=""><span>{TOO_OLD}</span></span>}
+              {ocrMissing && <span className="rv-note" data-state="fault"><Lamp reading={readingOf({ state: 'fault', reason: COPY.ocrMissing })} /><span>{COPY.ocrMissing}</span></span>}
+              {modelBusy && <span className="rv-note" data-state="waiting"><Lamp reading={readingOf({ state: 'waiting', reason: COPY.rulesOnly })} /><span>{COPY.rulesOnly}</span></span>}
+              {rs.undo && <span className="rv-note rv-undo"><span>{COPY.rejected}</span><Button size="sm" onClick={undo} aria-keyshortcuts="U">{COPY.undo}</Button></span>}
+            </div>
+          )}
         </div>
       )}
 
@@ -295,7 +412,7 @@ export function ReviewDesk({
               const sel = i.id === rs.cursorId
               return (
                 <div key={i.id} className="rv-boxwrap" style={{ left: `${(x / PAGE.w) * 100}%`, top: `${(y / PAGE.h) * 100}%`, width: `${(w / PAGE.w) * 100}%`, height: `${(h / PAGE.h) * 100}%` }}>
-                  <button type="button" className="rv-box" data-sel={sel ? 'true' : undefined} data-status={i.status} onClick={() => dispatch({ type: 'go', id: i.id })} aria-label={`${i.number}, ${i.status}${sel ? ', current' : ''}`} aria-current={sel ? 'true' : undefined}>
+                  <button type="button" className="rv-box" data-sel={sel ? 'true' : undefined} data-status={i.status} onClick={() => dispatch({ type: 'go', id: i.id })} aria-label={`${i.number}, ${i.status}${heldOn && i.held ? `, held back: ${i.held}` : ''}${sel ? ', current' : ''}`} aria-current={sel ? 'true' : undefined}>
                     <span className="rv-box-no">{i.status === 'accepted' ? '✓ ' : i.status === 'rejected' ? '× ' : ''}{i.number}{i.notQuestion ? ', not a question' : ''}</span>
                   </button>
                   {sel && (['tl', 'tr', 'bl', 'br'] as Corner[]).map((c) => (
@@ -320,8 +437,14 @@ export function ReviewDesk({
 
         <section className="rv-work" aria-label="The question under review">
           <TraceLine events={events} />
-          {cur ? (
+          {cur && list.includes(cur) ? (
             <>
+              {/* the engine's reason, word for word, as text beside the question (never a colour alone) */}
+              {heldOn && typeof cur.held === 'string' && (
+                <p className="rv-held-why" data-held={cur.held}>
+                  {cur.held ? <><b>Held back by the rule:</b> {cur.held}.</> : 'The rule would take this one; it waits for your A all the same.'}
+                </p>
+              )}
               <CropCard
                 img={cur.crop.img}
                 bbox={boxOf(cur)}
@@ -378,7 +501,7 @@ export function ReviewDesk({
               )}
             </>
           ) : (
-            <div className="rv-none"><p>{COPY.nothingToReview}</p></div>
+            <div className="rv-none" data-empty={heldOn ? filter : undefined}><p>{emptyWords}</p></div>
           )}
 
           <div className="rv-actionbar">

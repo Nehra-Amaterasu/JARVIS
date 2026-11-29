@@ -22,6 +22,8 @@ import {
   BEFORE_NOW, countText, END_WORD, LOOK_MODEL_LIMIT, MEASURED, missingSentence, plural, POLICY_OFF, POLICY_ON, PROVIDER_WORD, providerSentence, runWords, SAFE_MEANS,
   STEP_WORDS, subjectRows, totalRows, type CountRow,
 } from './prepModel'
+import { Line, useReveal } from './Said'
+import { SubjectSuggestions } from './SubjectSuggestions'
 import './prep.css'
 
 /** R-73 is read this often while a run goes; the engine plan asks for 2 to 3 s. */
@@ -29,24 +31,6 @@ export const POLL_MS = 2500
 const MAX_LINES = 6
 
 interface Note { state: LampState; text: string }
-
-/** The answer to a press lands below the keys, where a long tray may have scrolled it out of sight: bring it into view, never past the tray. */
-function useReveal<T extends HTMLElement>(on: boolean, key: unknown) {
-  const ref = useRef<T>(null)
-  useEffect(() => { if (on) ref.current?.scrollIntoView?.({ block: 'nearest' }) }, [on, key])
-  return ref
-}
-
-/** An engine sentence beside its lamp. A sentence is never printed without the state it came with. */
-function Line({ state, text, id, role = 'status', reveal }: { state: LampState; text: string; id?: string; role?: 'status' | 'alert'; reveal?: boolean }) {
-  const ref = useReveal<HTMLParagraphElement>(!!reveal, text)
-  return (
-    <p ref={ref} className="prp-said" role={role} data-state={state} data-said={id ?? ''}>
-      <Lamp state={state} bare />
-      <span><span className="prp-word">{LAMP_WORD[state]}</span> {text}</span>
-    </p>
-  )
-}
 
 function CountList({ rows, state, label }: { rows: CountRow[]; state: LampState; label: string }) {
   return (
@@ -124,9 +108,11 @@ interface PrepareProps {
   setRun: (r: ClientReply<RunInfo | null>) => void
   papers: readonly PaperRow[]
   onChanged: () => void
+  /** Bumped when a run ends: the list of papers without a subject reads again once. */
+  looseKey: number
 }
 
-function Prepare({ client, counts, model, policy, run, setRun, papers, onChanged }: PrepareProps) {
+function Prepare({ client, counts, model, policy, run, setRun, papers, onChanged, looseKey }: PrepareProps) {
   const [steps, setSteps] = useState<Record<Step, boolean>>({ subjects: false, reread: false, tags: false, accept: false })
   const [subject, setSubject] = useState('')
   const [useModel, setUseModel] = useState(false)
@@ -220,6 +206,7 @@ function Prepare({ client, counts, model, policy, run, setRun, papers, onChanged
 
   return (
     <div className="prp-col" data-tray="prepare">
+      <SubjectSuggestions client={client} subjects={subjects} running={running} reloadKey={looseKey} onWritten={onChanged} />
       <p className="prp-line">Set the steps you want, then see what they would do. Nothing is written until you press Run.</p>
       <fieldset className="prp-steps" aria-label="Steps">
         {STEPS.map((s) => (
@@ -445,6 +432,7 @@ export function PrepFace({ client = prepClient, faceSwitch, papers = [], onChang
   const [reading, setReading] = useState(false)
   // one tick per answer, so every poll answer arms the next timer (as OcrPanel does)
   const [tick, setTick] = useState(0)
+  const [looseKey, setLooseKey] = useState(0)
   const seen = useRef<string | null>(null)
   const alive = useRef(true)
   const changed = useRef(onChanged)
@@ -480,7 +468,7 @@ export function PrepFace({ client = prepClient, faceSwitch, papers = [], onChang
   useEffect(() => {
     if (!job) return
     if (job.status === 'running') { seen.current = job.id; return }
-    if (seen.current === job.id) { seen.current = null; void readCounts(); changed.current?.() }
+    if (seen.current === job.id) { seen.current = null; void readCounts(); changed.current?.(); setLooseKey((n) => n + 1) }
   }, [job, readCounts])
 
   const afterDecide = useCallback(() => { void readCounts(); changed.current?.() }, [readCounts])
@@ -495,7 +483,7 @@ export function PrepFace({ client = prepClient, faceSwitch, papers = [], onChang
         second={{
           job: 'PREPARE',
           peek: { name: 'Prepare', lamp: running ? 'live' : (run?.state ?? 'waiting'), note: runNote },
-          children: <Prepare client={client} counts={counts} model={model} policy={policy} run={run} setRun={setRun} papers={papers} onChanged={afterDecide} />,
+          children: <Prepare client={client} counts={counts} model={model} policy={policy} run={run} setRun={setRun} papers={papers} onChanged={afterDecide} looseKey={looseKey} />,
         }}
         third={{
           job: 'WHO DECIDES',

@@ -24,7 +24,10 @@ import { Planned } from '../Planned'
 import { openOverlay } from '../frame/overlayRegistry'
 import { SetupCard } from './forms'
 import { PagerBar, usePaged } from './pager'
+import { HarvestManifest } from './HarvestManifest'
 import { PaperSources, type PaperSource } from './PaperSources'
+
+type Pane = 'sources' | 'papers' | 'held' | 'queue'
 
 export interface HarvestSource { id: string; name: string; kind: string; status: string; license: string; reason: string; terms_url: string; note: string; on_disk: number }
 export interface HarvestSources {
@@ -71,7 +74,7 @@ export function Harvester() {
   const [tier, setTier] = useState('gate')
   const pg = usePaged(q?.items.length ?? 0, 3)
   // two panes, one at a time (the owner's no-scroll rule): the licences first, because they come before the switch
-  const [pane, setPane] = useState<'sources' | 'papers' | 'queue'>('sources')
+  const [pane, setPane] = useState<Pane>('sources')
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.allSettled([api<HarvestQueue>(`${PATH}/queue`), api<HarvestSources>(`${PATH}/sources`)])
@@ -146,8 +149,8 @@ export function Harvester() {
   return (
     <SetupCard n="SU18" anchor="harvester" title="Question harvester" hint="Questions from openly licensed sources, saved on this laptop. Official papers and textbooks are pointers only: a link, a topic and marks, never the text."
       action={<span className="su-meta" data-harvest="disk">{`questions on disk: ${q.on_disk}`}</span>}>
-      <Segmented<'sources' | 'papers' | 'queue'> label="Harvester view" variant="compact" value={pane} onChange={setPane}
-        options={[{ id: 'sources', label: 'Sources' }, ...(papers.length > 0 ? [{ id: 'papers' as const, label: 'Past papers' }] : []), { id: 'queue', label: `Queue (${q.items.length})` }]} />
+      <Segmented<Pane> label="Harvester view" variant="compact" value={pane} onChange={setPane}
+        options={[{ id: 'sources', label: 'Sources' }, ...(papers.length > 0 ? [{ id: 'papers' as const, label: 'Past papers' }, { id: 'held' as const, label: 'Held' }] : []), { id: 'queue', label: `Queue (${q.items.length})` }]} />
       <div className="su-actions">
         {off
           ? <Button disabled={busy} onClick={switchOn}>Switch the harvester on</Button>
@@ -186,6 +189,11 @@ export function Harvester() {
         <div data-harvest-pane="papers" hidden={pane !== 'papers'}>
           <PaperSources sources={papers} pdfNote={src.pdf_reader} onChange={(n) => setSrc({ ...src, paper_sources: papers.map((p) => (p.id === n.id ? n : p)) })} />
         </div>
+      )}
+      {/* its own pane, not under Past papers: Setup fits 1366 x 768 without scrolling (owner, 9 Nov), and the manifest is mounted, so read,
+          only while this pane is open: one R-43 a visit, and one after a drop-in */}
+      {papers.length > 0 && pane === 'held' && (
+        <div data-harvest-pane="held"><HarvestManifest /></div>
       )}
       <div data-harvest-pane="queue" hidden={pane !== 'queue'}>
       <h3 className="su-sub">{`Queue (${q.items.length})`}</h3>

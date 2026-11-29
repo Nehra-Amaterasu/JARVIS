@@ -320,18 +320,27 @@ test.describe('the chrome in the real app', () => {
     expect(h0).toBeLessThanOrEqual(57)
     // make one tray body taller than its tray (a real scroll of real content: filler appended in the test only), then scroll it
     const body = page.locator('.s3-tray .s3-body').first()
-    await body.evaluate((b) => {
-      const pad = document.createElement('div')
-      pad.setAttribute('data-test-pad', '')
-      pad.style.minHeight = '2400px'
-      b.appendChild(pad)
-    })
     // the plate resets to full on a place change, in an effect that can land just after a very fast first scroll: scroll again
-    // until the shell has seen it (a person's scroll is many events, never one)
+    // until the shell has seen it (a person's scroll is many events, never one). The filler is put in the tray body the locator finds
+    // at each try, in the same call as the scroll (29 Nov: Today's trays mount after the view attribute is set, and the body that got
+    // the filler on the first try was replaced, so the locator then found a body with nothing to scroll: 1 of 2 runs failed alone)
+    let refilled = 0
     await expect(async () => {
-      await body.evaluate((b) => { b.scrollTop = b.scrollTop === 200 ? 240 : 200 })
+      refilled += await body.evaluate((b) => {
+        let added = 0
+        if (!b.querySelector('[data-test-pad]')) {
+          const pad = document.createElement('div')
+          pad.setAttribute('data-test-pad', '')
+          pad.style.minHeight = '2400px'
+          b.appendChild(pad)
+          added = 1
+        }
+        b.scrollTop = b.scrollTop === 200 ? 240 : 200
+        return added
+      })
       await expect(page.locator('.s3')).toHaveAttribute('data-plate', 'slim', { timeout: 500 })
     }).toPass({ timeout: 10_000 })
+    console.log(`filler put in ${refilled} tray body(ies) before the plate went slim`)
     await expect.poll(async () => Math.round((await page.locator('.s3-top').boundingBox())!.height)).toBe(44)
     const views = page.locator('.s3-seg button')
     expect(await views.count()).toBeGreaterThan(1)

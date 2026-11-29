@@ -10,13 +10,16 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ListChecks, Minus, Plus, Undo2 } from 'lucide-react'
 import { Chip, Drawer, IconButton } from '../../../../shared/kit'
+// (Drawer also carries the margin form's "+N more": the rest of the tiles in a sheet, not in a slot that cannot hold them)
 import { arrange, freshUndo, isTick, useCounterDeck, useDeck, type DeckCounter } from '../../../life/counterDeck'
-import { useToday } from '../context'
+import { usePlateForm, useToday } from '../context'
 import { TodayPlate } from '../Plate'
 import type { CalloutRegistration } from '../registry'
 
 /** Tiles standing before "+N more": two rows of two in the narrow tray. */
 export const MAX_TILES = 4
+/** Tiles in the older frame's desk margin: one 44 px row is what its 48 px of body holds (measured 28 Nov at 1366 x 768). */
+export const MARGIN_TILES = 1
 
 function Tile({ c, ready, onStep, onTick }: { c: DeckCounter; ready: boolean; onStep: (id: string, d: 1 | -1) => void; onTick: (id: string) => void }) {
   const known = c.today !== null
@@ -93,20 +96,28 @@ function Counters() {
   const deck = useCounterDeck()
   const [open, setOpen] = useState(false)
   const [choose, setChoose] = useState(false)
+  // the older frame's desk margin gives this plate a fixed 106 px slot (48 px of body at 1366 x 768), where four 52 px tiles in one column
+  // (about 290 px) lay over Ahead and Reminders: there one tile and its "+N more" share one 44 px row, the rest open in a sheet, and the
+  // engine's sentence stands in the plate's reason line
+  const margin = usePlateForm() === 'margin'
+  const limit = margin ? MARGIN_TILES : MAX_TILES
   // until the engine's own read answers, the tiles show the numbers Today already holds (read only: nothing can be pressed on a guess)
   const ready = deck.counters !== null
   const all: DeckCounter[] = deck.counters ?? model.counters.map((c) => ({ id: c.id, name: c.name, want: 'less' as const, today: c.value }))
   const { shown } = arrange(all, deck.prefs)
-  const stood = open ? shown : shown.slice(0, MAX_TILES)
-  const more = shown.length - Math.min(shown.length, MAX_TILES)
+  const stood = open && !margin ? shown : shown.slice(0, limit)
+  const more = shown.length - Math.min(shown.length, limit)
   const st = model.countersState
   const drawn = st === 'live' || st === 'simulated'
   const stack = freshUndo(deck.undo)
   const last = stack[stack.length - 1]
   const delta = last ? last.after - last.before : 0
   const tiles = drawn || ready
+  const step = (id: string, d: 1 | -1) => void deck.step(id, d)
+  const tick = (id: string) => void deck.tick(id)
+  const reason = drawn ? `classes tapped ${model.classesTapped.done} of ${model.classesTapped.of}` : 'counters not read yet'
   return (
-    <TodayPlate id="counters" label="Counters" state={st} reason={drawn ? `classes tapped ${model.classesTapped.done} of ${model.classesTapped.of}` : 'counters not read yet'}
+    <TodayPlate id="counters" label="Counters" state={st} reason={margin && deck.said ? deck.said : reason} reasonSaid={margin && !!deck.said}
       corner={(
         <span className="td-corner-keys">
           <IconButton label={last ? `Undo: ${last.name} ${delta > 0 ? 'plus' : 'minus'} ${Math.abs(delta) || 'change'}${stack.length > 1 ? `, ${stack.length} to undo` : ''}` : 'Nothing to undo yet'} size="sm" disabled={!last} onClick={() => void deck.undoLast()} data-act="undo-count">
@@ -117,10 +128,21 @@ function Counters() {
       )}>
       {shown.length === 0 || !tiles ? (
         <p className="td-quiet">{drawn ? (all.length ? 'Every counter is hidden. Choose counters brings them back.' : 'No counters set up.') : 'Waiting for the counters.'}</p>
+      ) : margin ? (
+        <div className="td-crow" data-form="margin">
+          <ul className="td-ctiles" aria-label="Counters">
+            {stood.map((c) => <Tile key={c.id} c={c} ready={ready} onStep={step} onTick={tick} />)}
+          </ul>
+          {more > 0 && (
+            <button type="button" className="td-more td-more-counters" aria-haspopup="dialog" aria-expanded={open} data-more="" onClick={() => setOpen(true)}>
+              {`+${more} more`}
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <ul className="td-ctiles" aria-label="Counters" data-open={open ? 'true' : undefined}>
-            {stood.map((c) => <Tile key={c.id} c={c} ready={ready} onStep={(id, d) => void deck.step(id, d)} onTick={(id) => void deck.tick(id)} />)}
+            {stood.map((c) => <Tile key={c.id} c={c} ready={ready} onStep={step} onTick={tick} />)}
           </ul>
           {more > 0 && (
             <button type="button" className="td-more td-more-counters" aria-expanded={open} data-more="" onClick={() => setOpen(!open)}>
@@ -129,7 +151,17 @@ function Counters() {
           )}
         </>
       )}
-      {deck.said && <p className="td-ctiles-said" role="status" data-said="">{deck.said}</p>}
+      {deck.said && !margin && <p className="td-ctiles-said" role="status" data-said="">{deck.said}</p>}
+      {margin && (
+        <Drawer open={open} onClose={() => setOpen(false)} title="Counters" place="right" className="td-choose">
+          <div className="td-choose-body">
+            {deck.said && <p className="td-choose-line" role="status" data-said="">{deck.said}</p>}
+            <ul className="td-ctiles" aria-label="Every counter">
+              {shown.map((c) => <Tile key={c.id} c={c} ready={ready} onStep={step} onTick={tick} />)}
+            </ul>
+          </div>
+        </Drawer>
+      )}
       <Choose open={choose} onClose={() => setChoose(false)} all={all} />
     </TodayPlate>
   )

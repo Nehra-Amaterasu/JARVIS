@@ -13,7 +13,7 @@ import { leaderPath } from '../../../shared/data/specimen'
 import { CaptureLine, type Parsed } from '../../../shared/capture'
 import { Button, Fold, Segmented } from '../../../shared/kit'
 import { RailFormProvider } from '../../left/railForm'
-import { SpecimenBoxProvider, TodayProvider, type TodayCtx } from './context'
+import { PlateFormProvider, SpecimenBoxProvider, TodayProvider, type TodayCtx } from './context'
 import { arcFrac, arcGeometry, arcPoint, minOfDate, type Pt } from './model'
 import { arcHeightFor, heroRight } from './modes/day.mode'
 import { CALLOUTS, MAX_CALLOUTS, MODES } from './registry'
@@ -216,7 +216,7 @@ export function TodayView({ ctx, left, right, size, onCapture, children }: Today
                 <li key={c.id} style={{ top: g.plates[i].y, height: g.plates[i].h }}
                   onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot((x) => (x === i ? null : x))}
                   onFocus={() => setHot(i)} onBlur={() => setHot((x) => (x === i ? null : x))}>
-                  <c.Callout />
+                  <PlateFormProvider value="margin"><c.Callout /></PlateFormProvider>
                 </li>
               ))}
             </ol>

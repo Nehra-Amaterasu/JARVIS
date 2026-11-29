@@ -157,4 +157,22 @@ describe('the calls', () => {
     fakeEngine({ [`PATCH ${B}/papers/p-1`]: { json: env('live', 'Paper updated.', { paper: { id: 'p-1', role: 'paper' } }) } })
     expect((await make().setRole('p-1', 'solution')).state).toBe('fault')
   })
+  it('R-01 kept to papers without a subject (solutions apart), the model pick read from subject_suggestion; R-04 sets one subject', async () => {
+    fakeEngine({ [`GET ${B}/papers`]: { json: env('live', '3 papers on file.', { items: [
+      { id: 'p-a', title: 'Invented A', subject: 'fixture-signals' },
+      { id: 'p-b', title: 'Invented B', subject: '', subject_suggestion: 'fixture-signals', subject_suggestion_model: 'fake:m', filename: 'b.pdf' },
+      { id: 'p-c', title: 'Invented C answers', subject: '', role: 'solution' },
+    ] }) } })
+    const l = await make().loosePapers()
+    expect(l.data?.map((p) => [p.id, p.suggestion, p.suggestionModel])).toEqual([['p-b', 'fixture-signals', 'fake:m']])
+    fakeEngine({ [`GET ${B}/papers`]: { json: env('waiting', 'No papers on file yet.', { items: [] }) } })
+    expect(await make().loosePapers()).toMatchObject({ state: 'waiting', reason: 'No papers on file yet.', data: [] })
+    const e = fakeEngine({ [`PATCH ${B}/papers/p-b`]: { json: env('live', 'Paper updated.', { paper: { id: 'p-b', subject: 'fixture-signals' } }) } })
+    expect(await make().setSubject('p-b', 'fixture-signals')).toMatchObject({ state: 'live', reason: 'Paper updated.', data: { id: 'p-b', subject: 'fixture-signals' } })
+    expect(e.calls[0].body).toEqual({ subject: 'fixture-signals' })
+    fakeEngine({ [`PATCH ${B}/papers/p-b`]: { json: env('live', 'Paper updated.', { paper: { id: 'p-b', subject: '' } }) } })
+    expect((await make().setSubject('p-b', 'fixture-signals')).state).toBe('fault')
+    fakeEngine({ [`PATCH ${B}/papers/p-b`]: refuse(404, 'No such paper.') })
+    expect((await make().setSubject('p-b', 'fixture-signals')).state).toBe('fault')
+  })
 })

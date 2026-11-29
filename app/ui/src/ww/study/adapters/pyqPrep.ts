@@ -66,6 +66,12 @@ export interface RunInfo {
   started: string; finished: string; subjects: string[]; model: string; error: string
 }
 export interface RoleAnswer { id: string; role: string; roleSource: string }
+/**
+ * R-01, one paper that has no subject (solutions left out: R-65 counts them apart, so the list's length is R-65's `without_subject`).
+ * `suggestion` is the model's pick kept on file by R-66 with apply (`subject_suggestion`), with the model's name; empty when none.
+ */
+export interface LoosePaper { id: string; title: string; filename: string; role: string; year: number | null; suggestion: string; suggestionModel: string }
+export interface SubjectAnswer { id: string; subject: string }
 
 export interface PrepClient {
   model(signal?: AbortSignal): Promise<ClientReply<ModelInfo>>
@@ -84,6 +90,10 @@ export interface PrepClient {
   runStop(): Promise<ClientReply<RunInfo | null>>
   /** R-04: his own choice of a paper's role; the engine writes role_source "hand". */
   setRole(paperId: string, role: string): Promise<ClientReply<RoleAnswer>>
+  /** R-01 read, kept to the papers without a subject: the list his one press per paper works down. */
+  loosePapers(signal?: AbortSignal): Promise<ClientReply<LoosePaper[]>>
+  /** R-04 {subject}: his own press on one paper. There is no call that sets more than one paper. */
+  setSubject(paperId: string, subject: string): Promise<ClientReply<SubjectAnswer>>
   abortAll(): void
 }
 
@@ -171,6 +181,16 @@ export function runInfo(e: Env): RunInfo | null {
     step: str(j.step), unit: str(j.unit), done: num(j.done), total: num(j.total), countsBefore: prepCounts(j.counts_before), countsNow: prepCounts(j.counts_now),
     seconds: num(j.seconds), failures: num(j.failures), notes: strs(j.notes), started: str(j.started), finished: str(j.finished ?? ''),
     subjects: strs(j.subjects), model: str(j.model), error: str(j.error ?? ''),
+  }
+}
+
+/** One R-01 row as a paper without a subject; null for a paper that has one, a solution sheet, or a row without an id. */
+export function loosePaper(r: R): LoosePaper | null {
+  const id = str(r.id)
+  if (!id || str(r.subject).trim() || str(r.role) === 'solution') return null
+  return {
+    id, title: str(r.title), filename: str(r.filename), role: str(r.role), year: num(r.year),
+    suggestion: str(r.subject_suggestion).toLowerCase(), suggestionModel: str(r.subject_suggestion_model),
   }
 }
 
@@ -265,6 +285,20 @@ export function createPrepClient(deps: PrepClientDeps): PrepClient {
       const p = obj(e.paper)
       if ((e.state === 'live' || e.state === 'simulated') && (!p || str(p.role) !== role)) return bare('fault', 'The engine answered without the paper, so the change is not shown.')
       return envelope(e, () => ({ id: str(p?.id) || paperId, role: str(p?.role), roleSource: str(p?.role_source) }))
+    }),
+    // R-01 answers WAITING "No papers on file yet." with an empty list: the list travels in every state, so an empty store draws no rows
+    loosePapers: (signal) => call(async (s) => {
+      const e = await getJson<Env>(`${BASE}/papers`, s)
+      return envelope(e, () => arr(e.items).map(loosePaper).filter((x): x is LoosePaper => x !== null), true)
+    }, signal),
+    setSubject: (paperId, subject) => call(async (s) => {
+      const e = await sendJson<Env>(`${BASE}/papers/${enc(paperId)}`, 'PATCH', { subject }, s)
+      const p = obj(e.paper)
+      // a live answer whose paper does not carry the subject pressed is not shown as set
+      if ((e.state === 'live' || e.state === 'simulated') && (!p || str(p.subject).toLowerCase() !== subject.toLowerCase())) {
+        return bare('fault', 'The engine answered without the paper carrying that subject, so the change is not shown.')
+      }
+      return envelope(e, () => ({ id: str(p?.id) || paperId, subject: str(p?.subject) }))
     }),
     abortAll() { ctl.abort(); ctl = new AbortController() },
   }

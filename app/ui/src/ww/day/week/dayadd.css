@@ -1,0 +1,26 @@
+/* The one add line of the Day section (package W): a day choice where the screen spans days, the field, and the Add key, on one row;
+   the store's answer in words under it. Every control is 44 px tall. Tokens by name only. The key is the view's one accent key (the
+   kit's primary tone), so the line reads as the place to act. */
+.dadd { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; }
+.dadd-row { display: flex; align-items: flex-end; gap: var(--space-2); min-width: 0; }
+.dadd-day, .dadd-what { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.dadd-day { flex: 0 1 11rem; }
+.dadd-what { flex: 1 1 8rem; }
+.dadd-label { font: 600 11px/14px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.dadd-input, .dadd-select {
+  width: 100%; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--r-key);
+  background: var(--surface-sunk); box-shadow: var(--elev-imprint); color: var(--ink-1); font: 400 14px/20px var(--font-ui);
+}
+.dadd-select { cursor: pointer; }
+.dadd-input::placeholder { color: var(--ink-3); }
+.dadd-input:focus-visible, .dadd-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.dadd-key { flex: none; min-height: 44px; min-width: 5.5rem; }
+.dadd-say { margin: 0; min-height: 1rem; font: 400 12px/16px var(--font-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+.dadd-say[data-saved='true'] { color: var(--ink-1); }
+/* a narrow line: the day choice takes its own row, the field and the key share the next */
+@container (max-width: 30rem) { .dadd-row { flex-wrap: wrap; } .dadd-day { flex: 1 1 100%; } }
+.dadd { container-type: inline-size; }
+
+@media (forced-colors: active) {
+  .dadd-input, .dadd-select { border: 1px solid CanvasText; }
+}

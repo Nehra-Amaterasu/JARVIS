@@ -3,7 +3,8 @@
 import { addDays } from '../../../shared/almanac'
 import type { AttendanceAnswer, SubjectRow, TodayClass } from '../../life/derive'
 import { FIXTURE_TODAY, createFixturePort, type FixturePort } from '../month/fixtures'
-import type { DayPort, PortReply, ReminderRow } from '../ports'
+import type { DayPort, PlannedRow, PortReply, ReminderRow } from '../ports'
+import type { WeekPlanStore } from './plan-store'
 import type { SessionLike } from '../body/model'
 
 export { FIXTURE_TODAY }
@@ -52,6 +53,43 @@ export const FIXTURE_REMINDERS: ReminderRow[] = [
   { id: 'r1', time: '08:30', label: 'Fixture reminder one' },
   { id: 'r2', time: '21:00', label: 'Fixture reminder two' },
 ]
+
+/**
+ * A fixture port that also takes NEW rows (package W): the week plan store's `add` keeps a row in memory, the port's `day` lists it as
+ * planned, and `move`, `done` and `delete` on it change it, all stamped SIMULATED. It stands for the day-plan route the engine does
+ * not have yet, so the bench and the browser spec can prove the editing path end to end without pretending the real app saved.
+ */
+export function createEditablePort(base: DayPort = createWeekPort()): { port: DayPort; store: WeekPlanStore; added: () => PlannedRow[] } {
+  const rows: PlannedRow[] = []
+  let n = 0
+  const dateOf = new Map<string, string>()
+  const port: DayPort = {
+    ...base,
+    day: async (date) => {
+      const r = await base.day(date)
+      const mine = rows.filter((x) => dateOf.get(x.id) === date).map((x) => ({ ...x }))
+      return r.data ? { ...r, data: { ...r.data, planned: [...r.data.planned, ...mine] } } : r
+    },
+    logs: async (a) => {
+      const row = a.id ? rows.find((x) => x.id === a.id) : undefined
+      if (!row) return base.logs(a)
+      if (a.op === 'move' && a.to) dateOf.set(row.id, a.to)
+      else if (a.op === 'done') row.status = 'done'
+      else if (a.op === 'delete') rows.splice(rows.indexOf(row), 1)
+      else return sim({ applied: false, message: 'This fixture has no editor for that key; nothing was saved.' })
+      return sim({ applied: true, message: a.op === 'move' ? `Moved to ${a.to} in the fixture only.` : a.op === 'done' ? 'Marked done in the fixture only.' : 'Removed in the fixture only.' })
+    },
+  }
+  const store: WeekPlanStore = {
+    add: async (r) => {
+      const id = `fx-add-${++n}`
+      rows.push({ id, time: r.time, kind: 'intent', text: r.text, status: 'planned' })
+      dateOf.set(id, r.date)
+      return sim({ applied: true, message: `Added "${r.text}" in the fixture only.` })
+    },
+  }
+  return { port, store, added: () => rows.map((x) => ({ ...x })) }
+}
 
 /** The month's fixture port with the day's reminders filled (the month port leaves them WAITING). */
 export function createWeekPort(): FixturePort {

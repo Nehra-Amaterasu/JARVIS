@@ -61,6 +61,8 @@ export interface DayData {
 export interface Exam {
   date: string
   label: string
+  /** An exam paper or a deadline (an application closing); absent reads as an exam. */
+  kind?: 'exam' | 'deadline'
 }
 
 export type AlmanacMode = 'year' | 'month' | 'week' | 'day'
@@ -76,4 +78,8 @@ export interface CellView {
   rest: boolean
   /** The words read by assistive technology and shown in the tooltip. */
   text: string
+  /** What the day holds as short words for the cell itself, most important first: "Exam: <paper>", "Deadline: <name>", "2 done · 70 m",
+   *  "3 planned", "Rest" (package W, 30 Nov: the owner asked for "a better method" than an anonymous marker). Counts only beside a lamp
+   *  that allows a figure, exactly as the marks. */
+  say: { kind: 'exam' | 'deadline' | 'done' | 'planned' | 'rest' | 'pending'; text: string; short: string }[]
 }

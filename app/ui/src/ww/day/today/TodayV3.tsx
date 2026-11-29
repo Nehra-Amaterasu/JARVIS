@@ -22,6 +22,8 @@ import { TodayProvider, useToday, type TodayCtx } from './context'
 import { arcHeightFor, DatumStrip, phoneDial } from './modes/day.mode'
 import { CALLOUTS } from './registry'
 import { LampWord } from './Plate'
+import { DayAdd } from '../week/DayAdd'
+import { WEEK_PLAN } from '../week/plan-store'
 
 const SEASON_LABEL: Record<SeasonMode, string> = { auto: 'Auto', exams: 'Exams', normal: 'Normal' }
 /** Under this width the arc takes the phone's half-dial form (it is the tray's width, not the window's: tray 1 is about 430 px at 1120). */
@@ -157,6 +159,8 @@ export function TodayV3({ ctx, onCapture, children }: { ctx: TodayCtx; onCapture
                 <p className="tv3-why">{n.reason}</p>
                 <Button tone="primary" size="lg" className="tv3-start" data-primary="" aria-keyshortcuts="n" onClick={actions.startBlock}>{n.action}</Button>
               </div>
+              {/* the one add step (package W): a visible field under the start key; Enter adds to today's plan */}
+              <DayAdd store={WEEK_PLAN} dates={[ctx.raw.date]} date={ctx.raw.date} today={ctx.raw.date} primary={false} className="tv3-add" />
               <PhonePeeks />
               <Dial />
             </div>

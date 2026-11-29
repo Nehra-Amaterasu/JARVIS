@@ -43,6 +43,8 @@ export interface AlmanacProps {
   /** Year form: Enter or a click on a day names its month. */
   onJump?: (month: string) => void
   className?: string
+  /** Month cells say what the day holds in words instead of kind marks (the v3 Month, package W). */
+  words?: boolean | 'short' | 'long'
 }
 
 const LONG_PRESS_MS = 550
@@ -54,7 +56,7 @@ const typing = (t: EventTarget | null): boolean => {
 
 export function Almanac({
   mode, days, onPick, exams, month: monthProp, today: todayProp, state = 'live', selected, kindsOn, form = 'desk',
-  onMonth, onMode, onToday, onAdd, onMenu, onJump, className,
+  onMonth, onMode, onToday, onAdd, onMenu, onJump, className, words,
 }: AlmanacProps) {
   const today = useMemo(() => todayProp ?? ymd(new Date()), [todayProp])
   const month = monthProp ?? monthOf(today)
@@ -205,6 +207,7 @@ export function Almanac({
                   stop={c.date === stop}
                   form={form}
                   waiting={waiting}
+                  words={words}
                   onPick={(d) => { setFocus(d); onPick(d) }}
                   buttonRef={(el) => { if (el) cells.current.set(c.date, el); else cells.current.delete(c.date) }}
                 />

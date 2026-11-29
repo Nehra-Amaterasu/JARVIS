@@ -6,7 +6,6 @@
 // editor, add-to-day, attendance and quests are the existing Life cards, opened in one drawer by the Plan key (moved, not
 // rewritten). The page owns one timeout: the arc's notch steps on the minute.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { Drawer } from '../../../shared/kit'
 import type { Parsed } from '../../../shared/capture'
 import { usePlan } from '../../../germoney/game/plan'
 import { useStore } from '../../../lib/store'
@@ -16,12 +15,8 @@ import { OverlayHost } from '../../frame/OverlayHost'
 import { useLeft } from '../../left/store'
 import { LeftRail } from '../../left/Rail'
 import { ProofStrip } from '../../proof/ProofStrip'
-import { AddToDay } from '../../life/AddToDay'
-import { Attendance } from '../../life/Attendance'
-import { QuestCard } from '../../life/QuestCard'
-import { classProgress } from '../../life/derive'
-import { useAttendance, useLifeDay } from '../../life/useLife'
 import '../../life/life.css'
+import { PlanDaySheet } from './PlanDay'
 import type { TodayActions, TodayCtx } from './context'
 import { buildToday, msToNextMinute, ymd, type TodayRaw } from './model'
 import { TodayView } from './TodayView'
@@ -61,20 +56,9 @@ function useTodayRaw(now: Date): TodayRaw {
   }), [now, day, classes, blocks, events, papers, counters, step])
 }
 
-/** The Plan drawer: the Life page's own cards, unchanged, in the order the Life page shows them. */
-function PlanDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const day = useLifeDay()
-  const att = useAttendance()
-  const pending = classProgress(att.data?.today).pending > 0
-  return (
-    <Drawer open={open} onClose={onClose} title="Plan the day" place="right" className="td-plan">
-      <div className="ww ww-life td-plan-body" data-ww-life="">
-        <AddToDay state={day} index={0} />
-        <QuestCard classPending={pending} index={1} />
-        <Attendance state={att} index={2} />
-      </div>
-    </Drawer>
-  )
+/** The Plan the day sheet (package W): fixed today, planned, add, and the one Done key (PlanDay.tsx says why it was recomposed). */
+function PlanDrawer({ open, onClose, today }: { open: boolean; onClose: () => void; today: string }) {
+  return <PlanDaySheet open={open} onClose={onClose} today={today} />
 }
 
 export default function Today() {
@@ -118,7 +102,7 @@ export default function Today() {
     return (
       <Suspense fallback={null}>
         <TodayV3 ctx={ctx} onCapture={onCapture}>
-          <PlanDrawer open={plan} onClose={() => setPlan(false)} />
+          <PlanDrawer open={plan} onClose={() => setPlan(false)} today={raw.date} />
           <Overlays />
         </TodayV3>
       </Suspense>
@@ -128,7 +112,7 @@ export default function Today() {
     <TodayView ctx={ctx} onCapture={onCapture}
       left={<LeftRail omit={['now', 'counters']} go={go} />}
       right={<ProofStrip />}>
-      <PlanDrawer open={plan} onClose={() => setPlan(false)} />
+      <PlanDrawer open={plan} onClose={() => setPlan(false)} today={raw.date} />
       <Suspense fallback={null}><Overlays /></Suspense>
     </TodayView>
   )

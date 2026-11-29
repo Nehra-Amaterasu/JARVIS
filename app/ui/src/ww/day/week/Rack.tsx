@@ -29,17 +29,20 @@ export interface RackProps {
   all?: boolean
   /** A free slot is a key: it opens the capture line with the slot's start time already in it. */
   onFree?: (slot: FreeSlot) => void
+  /** Rows drawn before the "All" key. Under the v3 look a tray scrolls its own body, so the Week passes Infinity and every class shows
+   *  (28 Nov: "scrolling faults: timetable, margins": 4 of 9 classes were drawn and the tray had nothing to scroll). */
+  rows?: number
 }
 
 export interface FreeSlot { from: string; to: string; minutes: number }
 
-export function Rack({ classes, state, reason, onAll, all, onFree }: RackProps) {
+export function Rack({ classes, state, reason, onAll, all, onFree, rows = RACK_ROWS }: RackProps) {
   const items = rackItems(classes)
-  const shown = all ? items : items.slice(0, RACK_ROWS)
+  const shown = all ? items : items.slice(0, rows)
   const ready = showsNumber(state)
   return (
     <TodayPlate id="rack" label="Timetable, today" state={state} reason={reason}
-      corner={ready && !all && items.length > RACK_ROWS && onAll ? <Button size="sm" grouped onClick={onAll} data-open="timetable">All {items.length}</Button> : undefined}>
+      corner={ready && !all && items.length > rows && onAll ? <Button size="sm" grouped onClick={onAll} data-open="timetable">All {items.length}</Button> : undefined}>
       {ready && items.length === 0 ? (
         <p className="dy-note">No class is on the timetable today.</p>
       ) : !ready ? (
@@ -101,11 +104,13 @@ export interface MarginsProps {
   onAll?: () => void
   /** Show every subject (the drawer's list) instead of the first few. */
   all?: boolean
+  /** Rows drawn in the plate before "All N"; the v3 Week passes Infinity (its tray scrolls; 3 of 14 subjects were drawn before). */
+  limit?: number
 }
 
-export function Margins({ rows, required, state, reason, onAll, all }: MarginsProps) {
+export function Margins({ rows, required, state, reason, onAll, all, limit = MARGIN_ROWS }: MarginsProps) {
   const ordered = byMargin(rows, required)
-  const shown = all ? ordered : ordered.slice(0, MARGIN_ROWS)
+  const shown = all ? ordered : ordered.slice(0, limit)
   const ready = showsNumber(state)
   const [focus, setFocus] = useState<string | null>(null)
   const formulaId = useId()
@@ -139,7 +144,7 @@ export function Margins({ rows, required, state, reason, onAll, all }: MarginsPr
   if (all) return <div className="wk-margins-all">{body}</div>
   return (
     <TodayPlate id="margins" label="Attendance margin" state={state} reason={reason}
-      corner={!all && rows.length > MARGIN_ROWS && onAll ? <Button size="sm" grouped onClick={onAll} data-open="subjects">All {rows.length}</Button> : undefined}>
+      corner={!all && rows.length > limit && onAll ? <Button size="sm" grouped onClick={onAll} data-open="subjects">All {rows.length}</Button> : undefined}>
       {body}
     </TodayPlate>
   )

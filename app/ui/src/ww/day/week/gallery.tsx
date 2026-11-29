@@ -9,12 +9,27 @@ import type { PlanStore } from '../close/plan'
 import { createFixtureStores } from '../ledger/fixtures'
 import { NULL_STORES } from '../ledger/stores'
 import { WeekPage, type WeekPageProps } from './Week'
-import { FIXTURE_ATTENDANCE, FIXTURE_MINUTES, FIXTURE_NOW, FIXTURE_SESSIONS, FIXTURE_STALE, FIXTURE_TODAY, createWeekPort } from './fixtures'
+import { FIXTURE_ATTENDANCE, FIXTURE_MINUTES, FIXTURE_NOW, FIXTURE_SESSIONS, FIXTURE_STALE, FIXTURE_TODAY, createEditablePort, createWeekPort } from './fixtures'
+import type { KeptPlan } from './kept'
 import './base.css'
 
 export const L03_STATES = [
   'week', 'week-move', 'week-waiting', 'week-stale', 'body', 'body-waiting', 'ledger', 'close', 'close-return', 'close-plan', 'week-phone', 'body-phone', 'close-phone',
+  'week-edit',
 ] as const
+
+/** What the plan engine would keep for the fixture week (invented): two earlier days with logged rows, and the default weekly schedule. */
+const FIXTURE_KEPT: KeptPlan = {
+  events: [
+    { id: 'k1', date: '2026-11-16', kind: 'log', minutes: 45, track: 'math', note: 'Fixture series practice' },
+    { id: 'k2', date: '2026-11-16', kind: 'contract', minutes: 60, title: 'Fixture topic 1: worked problems' },
+    { id: 'k3', date: '2026-11-17', kind: 'learning', minutes: 20, note: 'Fixture article read' },
+    { id: 'k4', date: '2026-11-17', kind: 'xp', note: 'a game' },
+  ],
+  rotation: { 1: { track: 'digital', label: 'Fixture track A' }, 2: { track: 'math', label: 'Fixture track B' }, 3: { track: 'ml', label: 'Fixture track C' }, 4: { track: 'academics', label: 'Fixture track D' }, 5: { track: 'arch', label: 'Fixture track E' } },
+  schedule: { library: { start: '10:00', minutes: 180 }, evening: { start: '19:30', minutes: 60 }, protected: { start: '17:30', minutes: 90, label: 'Social · rest' }, weekend: { start: '11:00', minutes: 60 } },
+  todayBlocks: null, todayDate: null,
+}
 export type L03StateId = (typeof L03_STATES)[number]
 
 const planStore: PlanStore = {
@@ -34,6 +49,7 @@ export function L03State({ state }: { state: L03StateId }) {
     if (state === 'week-move') return { ...base, initialMove: { id: '2026-11-19-ps0', date: '2026-11-19' } }
     if (state === 'week-waiting') return { today: FIXTURE_TODAY, form, port: DAY_PORT, attendance: null }
     if (state === 'week-stale') return { ...base, attendance: FIXTURE_STALE }
+    if (state === 'week-edit') { const e = createEditablePort(); return { ...base, port: e.port, planStore: e.store, kept: FIXTURE_KEPT } }
     return base
   }, [state, form])
   const body = useMemo<BodyPageProps>(() => {

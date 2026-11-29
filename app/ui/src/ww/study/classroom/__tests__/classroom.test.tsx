@@ -10,7 +10,7 @@ import type { GcrAnswer, GcrCourse, GcrFile, GcrJob, GcrStatusBody } from '../..
 import { nullIntakeDesk, type IntakeDeskPort } from '../../intake/port'
 import { ClassroomPlate } from '../ClassroomPlate'
 import { ClassroomShelf, SEARCH_MS } from '../ClassroomShelf'
-import { ACCOUNT_RULE, FAULTS_SHOWN } from '../LinkPanel'
+import { ACCOUNT_RULE, ADD, FAULTS_SHOWN } from '../LinkPanel'
 import { STALE_SENTENCE } from '../ShelfPanes'
 import { NoteView, parseNote } from '../markdown'
 import { APPROVE_SENTENCE } from '../useClassroomLink'
@@ -123,6 +123,7 @@ describe('the Markdown reader', () => {
 // ------------------------------------------------------------------------------------------------ the plate
 describe('the Classroom plate: keys per state', () => {
   const keys = () => qa('[data-door="classroom"] button').map((b) => (b.textContent ?? '').trim())
+  const options = () => qa('[data-door="classroom"] [data-component="classroom-accounts"] option').map((o) => o.textContent ?? '')
 
   it('PLANNED shows its word and reason and no key', async () => {
     m = mount(<ClassroomPlate client={statusOnly(answer<GcrStatusBody>('planned', 'Classroom is not built.', null, { from: 'app', status: 0 }))} />)
@@ -143,7 +144,9 @@ describe('the Classroom plate: keys per state', () => {
     const client = statusOnly(answer('waiting', 'Not linked yet.', body({ counts: null })))
     m = mount(<ClassroomPlate client={client} />)
     await flush()
-    expect(keys()).toEqual(['Connect', 'Add account'])
+    // Add account is the last option of the account dropdown now, not a key of its own
+    expect(keys()).toEqual(['Connect'])
+    expect(options()).toEqual(['Main account: not connected', 'Add account…'])
     click(button(/^Connect$/)!)
     await flush()
     expect(client.connect).toHaveBeenCalledTimes(1)
@@ -168,7 +171,7 @@ describe('the Classroom plate: keys per state', () => {
     expect(q('[data-door="classroom"]').textContent).toContain('FAULT')
     expect(q('[data-door="classroom"]').textContent).toContain(reason)
     expect(q('[data-door="classroom"]').textContent).toContain('Not allowed yet: Read course files.')
-    expect(keys()).toEqual(['Connect', 'Add account'])
+    expect(keys()).toEqual(['Connect'])
   })
   it('LIVE draws the last sync time, the counts under its LIVE word, Sync now and Disconnect', async () => {
     const client = fakeClient()
@@ -178,7 +181,7 @@ describe('the Classroom plate: keys per state', () => {
     expect(t).toContain('LIVE')
     expect(t).toContain('Last sync: 22 Nov 2026, 09:30')
     expect(q('[data-component="classroom-counts"]').textContent).toBe('2 courses, 3 files, 1 note, 1 paper, 2 faults')
-    expect(keys()).toEqual(['Sync now', 'Open the shelf', 'Disconnect', 'Add account'])
+    expect(keys()).toEqual(['Disconnect', 'Sync now', 'Open the shelf'])
     click(button(/Sync now/)!)
     await flush()
     expect(client.sync).toHaveBeenCalledWith(undefined, expect.anything())
@@ -192,9 +195,9 @@ describe('the Classroom plate: keys per state', () => {
     click(button(/Disconnect/)!)
     await flush()
     expect(client.disconnect).toHaveBeenCalledTimes(1)
-    expect(keys()).toEqual(['Connect', 'Add account'])
+    expect(keys()).toEqual(['Connect'])
   })
-  it('the faults of the last sync are listed as text: the first five, then "and N more"', async () => {
+  it('the faults of the last sync are listed as text: the first five, then "and N more", a key that lists the rest', async () => {
     const lines = Array.from({ length: 7 }, (_, i) => `File ${i + 1} could not be read.`)
     const job: GcrJob = { status: 'done', started: 'a', finished: 'b', text: 'Done with faults', counts: COUNTS, fault_lines: lines }
     m = mount(<ClassroomPlate client={statusOnly(answer('live', 'Linked.', body({ job })))} />)
@@ -203,6 +206,13 @@ describe('the Classroom plate: keys per state', () => {
     expect(items).toHaveLength(FAULTS_SHOWN + 1)
     expect(items.slice(0, FAULTS_SHOWN)).toEqual(lines.slice(0, FAULTS_SHOWN))
     expect(items[FAULTS_SHOWN]).toBe('and 2 more')
+    const more = q('[data-component="classroom-faults"] button')
+    expect(more.getAttribute('aria-label')).toBe('Show 2 more faults')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    click(more)
+    const all = qa('[data-component="classroom-faults"] li').map((l) => l.textContent)
+    expect(all.slice(0, 7)).toEqual(lines)
+    expect(q('[data-component="classroom-faults"] button').textContent).toBe('Show fewer')
   })
   it('five faults or fewer have no "and N more"', async () => {
     const job: GcrJob = { status: 'done', started: 'a', finished: 'b', text: 'Done', counts: COUNTS, fault_lines: ['One failed.', 'Two failed.'] }
@@ -431,12 +441,17 @@ describe('the Classroom shelf', () => {
 
 // ------------------------------------------------------------------------------------------------ the face
 describe('the face switch', () => {
-  it('Intake, Library and Classroom are the three faces; Classroom shows the shelf, honestly PLANNED in a window with no token', async () => {
+  it('Classroom, Intake and Library are the three faces in that order; the place opens on Classroom, whose four steps lead', async () => {
     const { default: View } = await import('../../intake/IntakeDeskView')
     m = mount(<View />)
     await flush()
     const face = (name: string) => qa('button,[role="radio"]').find((b) => (b.textContent ?? '').trim() === name)!
-    expect(['Intake', 'Library', 'Classroom'].every((n) => !!face(n))).toBe(true)
+    expect(qa('[role="radio"]').map((r) => (r.textContent ?? '').trim()).filter((t) => ['Intake', 'Library', 'Classroom'].includes(t))).toEqual(['Classroom', 'Intake', 'Library'])
+    expect(face('Classroom').getAttribute('aria-checked')).toBe('true')
+    expect(q('[data-component="classroom-shelf"]')).not.toBeNull()
+    expect(qa('[data-component="classroom-flow"] [data-flow-step]').map((s) => s.dataset.flowStep)).toEqual(['1', '2', '3', '4'])
+    click(face('Intake'))
+    await flush()
     click(face('Classroom'))
     await flush()
     expect(q('[data-component="classroom-shelf"]').textContent).toContain('PLANNED')
@@ -452,19 +467,30 @@ const ACCOUNTS = [{ name: 'main', state: 'live' as const, reason: 'Signed in and
 const withAccounts = (over: Partial<GcrStatusBody> = {}) => body({ accounts: ACCOUNTS, ...over })
 const nameOf = (b: HTMLElement) => b.getAttribute('aria-label') ?? (b.textContent ?? '').trim()
 
-describe('accounts on the plate', () => {
-  it('each account shows its name, state word and the engine reason, with the one key that fits it', async () => {
+describe('accounts on the plate: one dropdown (owner, 28 Nov: "Classroom accounts as a dropdown")', () => {
+  const select = () => q('[data-component="classroom-accounts"] select') as HTMLSelectElement
+  const options = () => qa('[data-component="classroom-accounts"] option').map((o) => o.textContent ?? '')
+  it('one labelled select lists every account with its state in words and Add account last; the picked one shows its word, reason and one key', async () => {
     m = mount(<ClassroomPlate client={statusOnly(answer('live', 'Linked.', withAccounts()))} />)
     await flush()
-    const rows = qa('[data-component="classroom-accounts"] li')
-    expect(rows.map((r) => r.dataset.account)).toEqual(['main', 'college'])
-    expect(rows[0].textContent).toContain('LIVE')
-    expect(rows[0].textContent).toContain('Signed in and reading.')
-    expect(rows[1].textContent).toContain('WAITING')
-    expect(rows[1].textContent).toContain('Not signed in yet.')
-    expect(qa('[data-door="classroom"] button').map(nameOf)).toEqual(['Disconnect main', 'Connect college', 'Sync now', 'Add account'])
+    expect(qa('[data-component="classroom-accounts"] select')).toHaveLength(1)
+    const label = q(`label[for="${select().id}"]`)
+    expect(label.textContent).toBe('Account')
+    expect(options()).toEqual(['main: connected', 'college: not connected', 'Add account…'])
+    expect(select().value).toBe('main')
+    const state = q('[data-component="classroom-accounts"] [data-account]')
+    expect(state.dataset.account).toBe('main')
+    expect(state.textContent).toContain('LIVE')
+    expect(state.textContent).toContain('Signed in and reading.')
+    // the row of per-account keys is gone: only the picked account has a key
+    expect(qa('[data-door="classroom"] button').map(nameOf)).toEqual(['Disconnect main', 'Sync now'])
+    pick(select(), 'college')
+    const now = q('[data-component="classroom-accounts"] [data-account]')
+    expect(now.textContent).toContain('WAITING')
+    expect(now.textContent).toContain('Not signed in yet.')
+    expect(qa('[data-door="classroom"] button').map(nameOf)).toEqual(['Connect college', 'Sync now'])
   })
-  it('Disconnect acts on the chosen account only: G-03 gets that name', async () => {
+  it('Disconnect acts on the picked account only: G-03 gets that name', async () => {
     const client = statusOnly(answer('live', 'Linked.', withAccounts()))
     m = mount(<ClassroomPlate client={client} />)
     await flush()
@@ -472,10 +498,11 @@ describe('accounts on the plate', () => {
     await flush()
     expect(client.disconnect).toHaveBeenCalledWith('main', expect.anything())
   })
-  it('Connect on a waiting account sends its name to G-02', async () => {
+  it('Connect on a picked waiting account sends its name to G-02', async () => {
     const client = statusOnly(answer('live', 'Linked.', withAccounts()))
     m = mount(<ClassroomPlate client={client} />)
     await flush()
+    pick(select(), 'college')
     click(qa('button').find((b) => nameOf(b) === 'Connect college')!)
     await flush()
     expect(client.connect).toHaveBeenCalledWith('college', expect.anything())
@@ -484,7 +511,7 @@ describe('accounts on the plate', () => {
     const client = statusOnly(answer('live', 'Linked.', withAccounts()))
     m = mount(<ClassroomPlate client={client} />)
     await flush()
-    click(button(/^Add account$/)!)
+    pick(select(), ADD)
     const box = () => q('[data-component="classroom-add-account"]')
     const input = () => box().querySelector('input') as HTMLInputElement
     click(button(/Connect this account/)!)
@@ -503,15 +530,28 @@ describe('accounts on the plate', () => {
     expect(client.connect).toHaveBeenCalledWith('lab-2', expect.anything())
     expect(qa('[data-component="classroom-add-account"]')).toHaveLength(0)
   })
-  it('PLANNED draws no Add account key, and an engine that sends no accounts keeps the single Connect and Disconnect', async () => {
+  it('Cancel closes the name field and picks the first account again', async () => {
+    m = mount(<ClassroomPlate client={statusOnly(answer('live', 'Linked.', withAccounts()))} />)
+    await flush()
+    pick(select(), ADD)
+    expect(qa('[data-component="classroom-add-account"]')).toHaveLength(1)
+    click(button(/^Cancel$/)!)
+    expect(qa('[data-component="classroom-add-account"]')).toHaveLength(0)
+    expect(select().value).toBe('main')
+  })
+  it('PLANNED draws no dropdown and no key, and an engine that sends no accounts lists the one main account with the plain keys', async () => {
     m = mount(<ClassroomPlate client={statusOnly(answer<GcrStatusBody>('planned', 'Classroom is not built.', null, { from: 'app', status: 0 }))} />)
     await flush()
     expect(qa('[data-door="classroom"] button')).toHaveLength(0)
+    expect(qa('[data-door="classroom"] select')).toHaveLength(0)
     m.unmount()
-    m = mount(<ClassroomPlate client={fakeClient()} />)
+    const client = fakeClient()
+    m = mount(<ClassroomPlate client={client} />)
     await flush()
-    expect(button(/^Disconnect$/)).toBeTruthy()
-    expect(qa('[data-component="classroom-accounts"]')).toHaveLength(0)
+    expect(options()).toEqual(['Main account: connected', 'Add account…'])
+    click(button(/^Disconnect$/)!)
+    await flush()
+    expect(client.disconnect).toHaveBeenCalledWith(undefined, expect.anything())
   })
   it('the first pane of the shelf lists the accounts too', async () => {
     m = mount(<ClassroomShelf client={statusOnly(answer('live', 'Linked.', withAccounts()))} desk={subjectsDesk} />)

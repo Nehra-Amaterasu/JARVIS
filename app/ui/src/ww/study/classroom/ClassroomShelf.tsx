@@ -1,22 +1,24 @@
-// The Classroom shelf (a face of Study > Library, beside Intake and Library): the courses the link read, the files of the chosen
-// course, and a reader for a note or the original. Three trays under the v3 look, named COURSES (the link, its sync key and the
-// courses), FILES (search, kind filter and the files of the chosen course) and READER (the chosen file's card and what was opened);
-// under the current look the same three parts sit in a row that folds to one column when the desk is narrow.
+// The Classroom shelf (the first face of Study > Library, beside Intake and Library): the four steps (connect, sync, read, send to
+// the paper desk, Flow.tsx), the courses the link read, the files of the chosen course, and a reader for a note or the original.
+// Three trays under the v3 look, named CLASSROOM (the steps, the view switch and the courses), FILES (search, kind filter and the
+// files of the chosen course) and READER (the chosen file's card and what was opened); under the current look the same three parts
+// sit in a row that folds to one column when the desk is narrow.
 //
 // It reads only through the typed client (adapters/gcr.ts), and every request carries one AbortSignal that the unmount fires.
 // Nothing here is invented: with no link, or no engine, the lists are a pose with the engine's reason; every state word is the
 // engine's own; the original is a blob URL that is revoked when the reader closes or the shelf goes away.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Segmented } from '../../../shared/kit'
+import { Button, Field, Segmented } from '../../../shared/kit'
 import { Lamp, readingOf, showsNumber } from '../../../shared/lamp'
-import { lookV3Enabled, Zones } from '../../../shell/v3'
+import { lookV3Enabled, PhonePeeks, Zones } from '../../../shell/v3'
 import type { GcrClient } from '../adapters/gcr'
 import { gcrClient } from '../adapters/gcr.register'
 import type { GcrAnswer, GcrCourse, GcrFile } from '../adapters/gcrTypes'
 import { intakeDesk, type IntakeDeskPort } from '../intake/port'
 import type { SubjectOption } from '../intake/types'
 import { DueDetail, DueFilter, DueList } from './DuePanes'
-import { LinkPanel, linkReading } from './LinkPanel'
+import { ClassroomFlow } from './Flow'
+import { linkReading } from './LinkPanel'
 import { Reader, type OpenedView } from './Reader'
 import { CourseNames, CoursesPane, FilesFilter, FilesPane, NoticeLine, Pose, type KindFilter, type Notice } from './ShelfPanes'
 import { useClassroomLink } from './useClassroomLink'
@@ -189,19 +191,39 @@ export function ClassroomShelf({ client = gcrClient, desk = intakeDesk(), extra 
         : <FilesPane items={fileList} chosen={fileId} onChoose={chooseFile} />
 
   const modeSwitch = <Segmented<ShelfMode> variant="choice" label="Classroom view" value={mode} onChange={setMode} options={MODES} />
+  const v3 = lookV3Enabled()
+  // the four steps open the first tray in both views, so a new user reads what to do before any list (owner's review, 28 Nov)
+  const flow = <ClassroomFlow link={link} fileChosen={!!file} />
+  // on the phone the pills to Files and the reader sit here, above the course list: placed after it (the shell's fallback) they lay
+  // under 14 courses at 205 px each, 3,691 px down the page (measured 30 Nov with invented rows)
+  const peeks = v3 ? <PhonePeeks /> : null
 
   const first = (
     <div className="cr-col">
+      {flow}
       {modeSwitch}
-      <LinkPanel link={link} />
+      {peeks}
+      <div className="lbw-head">
+        <h3 className="lbw-h">Courses</h3>
+        {live && courseItems.length > 0 && <span className="cr-note">{chosenCourse ? `Showing the files of ${chosenCourse.name}` : 'Choose one to see its files'}</span>}
+      </div>
       {live && chosenCourse && (
         <Button size="sm" grouped onClick={() => void link.syncNow([chosenCourse.id])} disabledReason={link.running ? 'A sync is running.' : undefined}>Sync this course</Button>
       )}
       {coursesBody}
     </div>
   )
+  // the course is picked here too (step 3, "a course and a file in Files"): with 14 courses the list in the first tray ran under the
+  // fold at 1366 x 768 and 3.2k px down the phone's column, while the Files sheet on the phone had no way to change the course
+  const coursePick = live && courseItems.length > 0 && (
+    <Field kind="select" label="Course" className="lbw-course" value={course ?? ''} onChange={(e) => chooseCourse(e.target.value || null)}>
+      <option value="">Every course</option>
+      {courseItems.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </Field>
+  )
   const second = (
     <div className="cr-col">
+      {coursePick}
       {live && <FilesFilter query={query} onQuery={setQuery} kind={kind} onKind={setKind} />}
       {live && <p className="cr-note">{chosenCourse ? `Files of ${chosenCourse.name}` : 'Files of every course'}</p>}
       {filesBody}
@@ -228,9 +250,10 @@ export function ClassroomShelf({ client = gcrClient, desk = intakeDesk(), extra 
   const dueItems = due.list?.data?.items ?? []
   const dueFirst = (
     <div className="cr-col">
+      {flow}
       {modeSwitch}
+      {peeks}
       {live && <DueFilter list={due.list} courses={courseItems} course={due.course} onCourse={due.setCourse} show={due.show} onShow={due.setShow} />}
-      <LinkPanel link={link} />
     </div>
   )
   const dueBody = !live
@@ -244,7 +267,7 @@ export function ClassroomShelf({ client = gcrClient, desk = intakeDesk(), extra 
   const dueThird = <div className="cr-col"><DueDetail due={due} /></div>
   const dueNote = due.list && showsNumber(due.list.state) && due.list.data?.counts ? `${due.list.data.counts.open} open` : 'not read yet'
 
-  if (lookV3Enabled()) {
+  if (v3) {
     return (
       <CourseNames.Provider value={names}>
       <div className="cr-shelf cr-v3" data-component="classroom-shelf" data-state={linkLamp.state}>
@@ -253,7 +276,7 @@ export function ClassroomShelf({ client = gcrClient, desk = intakeDesk(), extra 
           <Zones
             ratio={[1.05, 1, 1.45]}
             first={{
-              job: 'FILTER',
+              job: 'CLASSROOM',
               chip: <span className="cr-chip"><Lamp reading={linkLamp} /></span>,
               children: <div className="cr-col">{extra && <div className="cr-facebar">{extra}</div>}{dueFirst}</div>,
             }}
@@ -264,7 +287,7 @@ export function ClassroomShelf({ client = gcrClient, desk = intakeDesk(), extra 
           <Zones
             ratio={[1.05, 1, 1.45]}
             first={{
-              job: 'COURSES',
+              job: 'CLASSROOM',
               chip: <span className="cr-chip"><Lamp reading={linkLamp} /></span>,
               children: <div className="cr-col">{extra && <div className="cr-facebar">{extra}</div>}{first}</div>,
             }}

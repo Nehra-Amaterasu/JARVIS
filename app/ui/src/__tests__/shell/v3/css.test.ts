@@ -95,6 +95,8 @@ describe('the design reset in the shell (28 Nov)', () => {
       '.s3-flare',
       ".s3-grp[data-open='true'] .s3-pi",
       '.s3-item i',
+      // package K: the chosen palette's name in the picker carries the same 6 px dot as the current view tab
+      ".s3-pal[aria-checked='true'] .s3-pal-name::before",
       ".s3-seg button[aria-current='page']::before",
       ".s3-switch[aria-checked='true'] .s3-track::after",
       '.s3-wellin input',
@@ -102,6 +104,7 @@ describe('the design reset in the shell (28 Nov)', () => {
     ].sort())
     // each of them is small: a 6 px dot, a 2 px rule, a 20 px thumb, an inset 2 px edge, a caret, a 24 px mark
     expect(block('.s3-item i')).toMatch(/width: 6px; height: 6px/)
+    expect(block(".s3-pal[aria-checked='true'] .s3-pal-name::before")).toMatch(/width: 6px; height: 6px/)
     expect(block(".s3[data-spine='rail'] .s3-item[aria-current='page']::before")).toMatch(/width: 2px/)
     expect(block('.s3-flare')).toMatch(/box-shadow: inset 0 0 0 2px var\(--accent\)/)
   })

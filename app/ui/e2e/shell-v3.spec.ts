@@ -351,7 +351,9 @@ test.describe('Shell v3, look on', () => {
     await sw.click()
     expect(await sw.getAttribute('aria-checked')).not.toBe(before)
     expect(await page.evaluate(() => document.documentElement.getAttribute('data-glass'))).toBe(before === 'true' ? 'off' : 'on')
-    await expect(pop.locator('.s3-cap').nth(1)).toHaveText('KEYS')
+    // package K put the Palette picker under Appearance, before Keys
+    await expect(pop.locator('.s3-cap').nth(1)).toHaveText('PALETTE')
+    await expect(pop.locator('.s3-cap').nth(2)).toHaveText('KEYS')
     // 25 Nov, one look: no key leads back to the older frame
     await expect(pop.locator('[data-more="current-look"]')).toHaveCount(0)
     await page.keyboard.press('Escape')

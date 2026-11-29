@@ -10,7 +10,9 @@ import type { Turn } from '../../lib/api'
 import { Lamp, LAMP_SPECS, showsNumber, type LampReading } from '../../shared/lamp'
 import { Sigil, TermWell } from '../../shared/grammar'
 import { HandoffChip } from '../handoff'
+import { DotGlyph } from '../../shared/kit/v3'
 import { INTENT_WORD, cleanText, handoffOf, intentOf, tagOf, turnLamp, turnTime } from './model'
+import { emptyLogRows } from './face'
 import type { Verdict } from './useCoreLive'
 
 export interface TranscriptProps {
@@ -250,6 +252,7 @@ export function TalkLog({ turns, all, running, simulated = false, notifyPresent,
                 {recorded.map((t) => <TalkTurn key={t.id} turn={t} notifyPresent={notifyPresent} lamp={simulated ? FIXTURE_RUN : EARLIER_RUN} />)}
               </ol>
             )}
+            {recorded.length === 0 && <DotGlyph rows={emptyLogRows(running)} pitch={5} className="jc3-log-fig" data={{ running: running ? 'true' : 'false' }} />}
             <p className="jc3-log-note">{running ? 'No turns in this run yet.' : 'No turns in this run yet. Wake JARVIS to start one.'}</p>
           </div>
         ) : (

@@ -14,6 +14,8 @@
    the ink at 8 percent, and --hue (a selected mark) is the accent. Colour is a signal: see the accent schemes in glass.css.
    ========================================================================== */
 @import '../../styles/design/v3/glass.css';
+/* the palettes of package K, one attribute (data-palette) on the root: they win by specificity, see the file's head */
+@import '../../styles/design/v3/palettes.css';
 
 :where([data-look='v3']) {
   /* the shell's names for the accent's two ends: solids, never a gradient */

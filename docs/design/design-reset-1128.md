@@ -139,3 +139,59 @@ are the desktop host's (asked of the engine lane); nothing here is verified on t
 - **Every tray body scrolls** its own content when it is taller than the tray, with a 24 px soft edge (a mask, not a colour) on the
   side that has more, read from the real scroll position. A view's own inner scroller keeps working (the body gives it the same
   height as before).
+
+## 9. Palettes (package K, 28 Nov, as built)
+
+The owner rejected the accents twice on 28 Nov ("i dont like these accents, try better crafted unsloped awwwards best category
+winning color palettes"). So the System now carries six COMPLETE palettes, and the owner switches between them live: More,
+Appearance, **Palette** (six names, each with a strip of four swatches: ground, surface, ink, accent). One press repaints the whole
+app at once (one attribute, `data-palette`, on `<html>`), with no reload, and the choice is kept for the next start (localStorage
+`app.palette`, and `window.jarvisHost.setPalette` when the desktop host offers it; it does not yet). The fragment `palette=<name>`
+chooses one for a picture. The research behind them is `docs/research/_draft-K.md` (22 award-level and finish-famous sites, their
+sampled hex values, what they share).
+
+**One source.** Every value lives in `app/ui/src/shell/v3/palettes.ts`. `styles/design/v3/palettes.css` is written from it by
+`shell/v3/palette-css.ts` (never by hand); `src/__tests__/v3/palettes.test.ts` fails when the two differ and recomputes every
+contrast pair. A palette redeclares colours only: the alphas, radii, type, motion and shadow recipes stay `glass.css`'s, so the
+glass switch, reduced motion, high contrast (the palettes step aside) and forced colours (system colours) work unchanged.
+
+| Palette | The idea | Dark: ground / tray / ink / accent | Light: ground / tray / ink / accent | Lowest text pair |
+| --- | --- | --- | --- | --- |
+| **Moss** (default) | A green-black ground and one chartreuse signal: the colour is the ground, not a button. | `#0f130d` / `#171c14` / `#eef1e4` / `#c8f23a` | `#e3e7d9` / `#f0f3e9` / `#12160e` / `#4a6a00` | 4.7 (ink 2 on the frosted ground over a white desktop); 5.1 light |
+| Steel | Cold graphite and one signal yellow, for every project: an instrument has no paper mode. | `#0b0d10` / `#14171c` / `#e8ecf1` / `#ffd23f` | the same graphite (one ground) | 4.7 (the same frosted case) |
+| Signal | True black, true white and one electric ultramarine: nothing else is allowed a colour. | `#050505` / `#101010` / `#f3f3f1` / `#6271ff` | `#efefed` / `#fafaf9` / `#0b0b0b` / `#2b39e0` | 4.8 (the accent as text on the tray); 5.4 light |
+| Navy | Navy ink and gold that swap places: gold signals on navy, navy signals on sand. | `#0a1120` / `#111a2c` / `#f2ede3` / `#d9ad52` | `#efeae0` / `#faf7f1` / `#0f172a` / `#1d3b7c` | 4.7 (a key cap's label); 5.3 light |
+| Press | Warm paper, warm black and one viridian spot ink: two colours and a stamp, like a printed book. | `#161412` / `#1f1c19` / `#ede7da` / `#5ecfa0` | `#e6e2d7` / `#f3f0e8` / `#1a1712` / `#0b6a4c` | 4.7 (frosted ink 2); 4.9 light |
+| Amber | The reset of 28 Nov: neutral graphite and one instrument amber (sections 1 and 2 above). | `#0c0c0d` / `#161617` / `#ededea` / `#edaa3a` | `#f1f0ec` / `#faf9f6` / `#161614` / `#8a5806` | 4.9 / 5.4 (section 1) |
+
+Every palette also sets the well, the raised step and its hover, the lit key, the popover, three inks, the pressed key, the label
+on the accent, a key cap, the fault, the light and shade of the relief, and a **data** colour (`--data`) for charts only. The full
+tables with every hex and every contrast figure are in `docs/research/_draft-K.md`.
+
+**The rules every palette keeps.**
+
+- **One accent per ground**, used for the marks AND the one primary key: the views paint their primary key with `--accent` (Day's
+  "Start a 10-minute block" does), so the accent holds 4.5 to 1 as text on the tray and carries its own label as a fill. On a light
+  ground a pale signal (chartreuse, yellow) cannot do that, so there the colour is a deep, saturated one of the palette's own (olive
+  leaf, ultramarine, navy, viridian), never a browned copy of the dark one.
+- **Fault stays a red** in every palette (hue within 20 degrees of 0, 3 to 1 as a shape on the ground) and **no accent sits within
+  30 degrees of it**. That is why no palette uses the orange and vermilion that five of nine award-level accents use.
+- **The ground carries the temperature.** Moss, Navy and Press make the ground itself a colour (green-black, navy ink, warm ink on
+  the dark side; sage, sand, paper on the light side); Steel and Signal are the cold and the absolute neutrals.
+- **No gradient, no glow, no tinted panel**: one ground, one tray surface a step above it, one raised step; colour comes from the
+  ground, the accent and the data (`e2e/palettes.spec.ts` reads every tray and the ground on four real views and fails on a
+  gradient or on any tray that is not exactly the palette's tray colour).
+- **The projects keep their grounds** (JARVIS and Aankhen dark, Well Wisher light), except under **Steel**, whose idea is one
+  graphite ground for everything: under Steel, Well Wisher is graphite too.
+- The per-project accent switch ("Colour per project", section 2) belongs to Amber only and is hidden under the other five.
+
+**The default is Moss**, because it is the one palette that answers all four things the owner rejected at once: it is not "grey
+with an orange button" (the ground is the colour, on both grounds), not "everything too white" (the light ground is a sage paper,
+the dark one a green-black), not a generated hue (chartreuse at hue 75 is the signal of the Awwwards Site of the Year 2025, and no
+dashboard template reaches for it), and not "slop" in use (one signal on under 5 percent of the surface; the green-grey ladder
+gives the depth). Its signal also has the widest margins of the five: 13.4 to 1 as text on the dark tray, 70 degrees from the
+fault red. This is a judgement from pictures, not a measurement of taste: the owner chooses.
+
+**Pictures.** `e2e/palettes.spec.ts` writes, for every palette, Core / Talk, Aankhen Senses / Presence, Day / Today and Study /
+Papers at 1366 x 768 (`<palette>-<view>.png`), one contact sheet per view (`sheet-<view>.png`) and the specimen
+(`specimen-dark.png`, `specimen-light.png`, gallery entry **v3/Palettes**) to `$TEMP/ui-pal-shots`.

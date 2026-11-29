@@ -51,7 +51,11 @@
 .s3 *::before,
 .s3 *::after { box-sizing: border-box; }
 .s3 button,
-.s3 input { font: inherit; color: inherit; }
+.s3 input { font: inherit; }
+/* the colour reset is a :where() (0,0,1), so a view's own key colour wins: at (0,1,1) it beat Aankhen's `.js-primary { color:
+   var(--accent-on) }`, and the "Start ESP32" label inherited the ink: 1.3 to 1 on the chartreuse key of the Moss palette */
+:where(.s3) button,
+:where(.s3) input { color: inherit; }
 .s3 h1,
 .s3 h2,
 .s3 p,
@@ -412,6 +416,17 @@ button.s3-head[aria-current='page'] { color: var(--ink); box-shadow: none; trans
 .s3-switch em { font: 650 0.6875rem var(--s3-ui); font-style: normal; letter-spacing: 0.08em; color: var(--ink); margin-left: auto; }
 .s3-track { position: relative; flex: none; width: 44px; height: 26px; border-radius: 0.8125rem; box-shadow: var(--sh-press); }
 .s3-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background-color: var(--lit-a); box-shadow: var(--sh-raise); transition: transform var(--s3-d-sheet) var(--s3-ease), background-color var(--s3-d-state) var(--s3-ease); }
+/* the palette picker (package K): two columns of 44 px keys, each a strip of four swatches over its name. The strip has no outline
+   (no hairlines): its four colours sit in a pressed well, so even a ground swatch on a popover of the same ground reads as a slot */
+.s3-palettes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; padding: 0 0.125rem 0.25rem; }
+.s3-pal { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 0.375rem; min-height: 44px; padding: 0.5rem 0.625rem; border: 0; border-radius: 0.75rem; background: transparent; color: var(--ink2); text-align: left; cursor: pointer; font: 500 0.8125rem/1.1 var(--s3-ui); }
+.s3-pal:hover { box-shadow: var(--sh-raise); }
+.s3-pal:active { box-shadow: var(--sh-press); }
+.s3-pal[aria-checked='true'] { background-color: var(--lit-a); color: var(--ink); font-weight: 600; box-shadow: var(--sh-raise); }
+.s3-pal-strip { display: flex; gap: 0.125rem; height: 0.875rem; padding: 0.125rem; border-radius: 0.375rem; background-color: var(--s3-well-50); box-shadow: var(--sh-press); }
+.s3-pal-strip i { flex: 1; border-radius: 0.1875rem; }
+.s3-pal-name { display: flex; align-items: center; gap: 0.375rem; }
+.s3-pal[aria-checked='true'] .s3-pal-name::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .s3-switch[aria-checked='true'] .s3-track::after { transform: translateX(18px); background-color: var(--accent); }
 
 /* the tooltip of More: an opaque small plate under the key, on hover and focus */

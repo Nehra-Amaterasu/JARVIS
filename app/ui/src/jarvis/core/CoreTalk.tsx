@@ -75,6 +75,8 @@ export interface CoreTalkViewProps {
   recorded?: Turn[]
   /** The voice and spoken-words Trim (parity O4b, O4d) and the port it talks to. Absent: no key. */
   speech?: SpeechPort
+  /** The mic's gate threshold the core last sent with a `level` frame; null or absent until one arrives. */
+  micThreshold?: number | null
 }
 
 /** LIVE becomes SIMULATED for a fixture; nothing else changes. */
@@ -281,7 +283,7 @@ function Composer({ running, onSay }: { running: boolean; onSay: (t: string) => 
 
 /* ------------------------------------------------------------------ the view */
 export function CoreTalkView(p: CoreTalkViewProps) {
-  const { core, coreView, turns, organs, stages, last, medians, signal, now, actions, simulated = false, notifyPresent = true, onHandoff, motion = 'auto', review, recorded, speech } = p
+  const { core, coreView, turns, organs, stages, last, medians, signal, now, actions, simulated = false, notifyPresent = true, onHandoff, motion = 'auto', review, recorded, speech, micThreshold = null } = p
   const running = !!core?.running
   const v3 = lookV3Enabled()
   const narrow = useNarrow(v3 ? PHONE_MAX_V3 : PHONE_MAX)
@@ -416,7 +418,7 @@ export function CoreTalkView(p: CoreTalkViewProps) {
               <div className="jc3-talk">
                 <CoreOrb
                   mode={orbMode} signal={signal} coreView={coreView} line={orbLine(orbMode, core, actionError)} simulated={simulated} motion={motion}
-                  paused={paused} onTogglePause={() => setPaused((x) => !x)} onWake={asleep ? wake : undefined} busy={busy}
+                  paused={paused} onTogglePause={() => setPaused((x) => !x)} onWake={asleep ? wake : undefined} busy={busy} threshold={micThreshold}
                   corners={{
                     left: (
                       <>

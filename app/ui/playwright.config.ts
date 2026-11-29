@@ -75,6 +75,8 @@ export default defineConfig({
             command: `npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort`,
             url: `http://127.0.0.1:${PREVIEW_PORT}`,
             reuseExistingServer: true,
+            // 29 Nov: the preview missed Playwright's default 60 s while a builder ran its own suite; same wait as the sandbox
+            timeout: 240_000,
             env: { WW_API_TARGET: `http://127.0.0.1:${SANDBOX_PORT}` },
           },
         ]

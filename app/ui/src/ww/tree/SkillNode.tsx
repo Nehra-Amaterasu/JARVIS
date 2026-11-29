@@ -78,9 +78,13 @@ export interface SkillNodeProps {
   id?: string
   /** The zoomed-out form: one path, no label, no pips. */
   compact?: boolean
+  /** The far form: the outline only, filled when the node holds evidence (the stage's far zoom, where a glyph would be 2 px of noise). */
+  dot?: boolean
   /** Leave the label out (the stage's edge would cut it); the node's aria-label still names it. */
   hideLabel?: boolean
   selected?: boolean
+  /** Lit by the selection: its parent, child or a link of the selected node. */
+  related?: boolean
   /** Dimmed by a branch filter. */
   dim?: boolean
   tabIndex?: number
@@ -97,14 +101,25 @@ const pipsD = (n: number, r: number): string => {
   return Array.from({ length: k }, (_, i) => `M${f((i - (k - 1) / 2) * 7)},${r + 8}h0`).join('')
 }
 
-function SkillNodeView({ tier, state, pips, label, x = 0, y = 0, id, compact = false, hideLabel = false, selected = false, dim = false, tabIndex = -1, onClick, onKeyDown, onFocus }: SkillNodeProps) {
+function SkillNodeView({ tier, state, pips, label, x = 0, y = 0, id, compact = false, dot = false, hideLabel = false, selected = false, related = false, dim = false, tabIndex = -1, onClick, onKeyDown, onFocus }: SkillNodeProps) {
   const r = RADIUS[tier]
   const common = {
-    role: 'button' as const, tabIndex, 'data-id': id, 'data-tier': tier, 'data-state': state, 'data-selected': selected ? 'true' : undefined, 'data-dim': dim ? 'true' : undefined,
+    role: 'button' as const, tabIndex, 'data-id': id, 'data-tier': tier, 'data-state': state, 'data-selected': selected ? 'true' : undefined, 'data-related': related && !selected ? 'true' : undefined, 'data-dim': dim ? 'true' : undefined,
     'aria-label': stateLabel(label, tier, state, pips), 'aria-pressed': selected, onClick, onKeyDown, onFocus,
   }
+  // 28 Nov design reset: no tint inside the chosen node (tints read as slop); the selection is the accent ring and one outer ring
+  const halo = selected ? <path className="sn-halo" d={hexD(r + 6, tier === 3)} /> : related ? <path className="sn-rel" d={hexD(r + 5, tier === 3)} /> : null
+  if (dot && !halo) return <path className="tree-node sn sn-dot" transform={`translate(${x},${y})`} d={outlineD(tier)} {...common} />
+  if (dot) return <g className="tree-node sn sn-c" transform={`translate(${x},${y})`} {...common}><path className="sn-dot" d={outlineD(tier)} data-state={state} />{halo}</g>
+  // one element per node at a far zoom: a grove of 340 skills stays 340 paths (the ring, when there is one, needs a group)
+  if (compact && !halo) return <path className="tree-node sn sn-compact" transform={`translate(${x},${y})`} d={outlineD(tier) + glyphD(tier, state)} {...common} />
   if (compact) {
-    return <path className="tree-node sn sn-compact" transform={`translate(${x},${y})`} d={outlineD(tier) + glyphD(tier, state)} {...common} />
+    return (
+      <g className="tree-node sn sn-c" transform={`translate(${x},${y})`} {...common}>
+        <path className="sn-compact" d={outlineD(tier) + glyphD(tier, state)} data-state={state} />
+        {halo}
+      </g>
+    )
   }
   const core = coreD(tier, state)
   const glyph = glyphD(tier, state, core !== '')
@@ -112,8 +127,7 @@ function SkillNodeView({ tier, state, pips, label, x = 0, y = 0, id, compact = f
   return (
     <g className="tree-node sn" transform={`translate(${x},${y})`} {...common}>
       <path className="sn-ring" d={outlineD(tier)} />
-      {selected && <path className="sn-tint" d={outlineD(tier)} />}
-      {selected && <path className="sn-halo" d={hexD(r + 6, tier === 3)} />}
+      {halo}
       {glyph && <path className="sn-glyph" d={glyph} />}
       {tier === 3 && <path className="sn-sigil" d={sigilD()} />}
       {core && <path className="sn-core" d={core} />}

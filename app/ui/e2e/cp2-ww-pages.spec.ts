@@ -110,8 +110,10 @@ test.describe('CP2: Well Wisher classic pages under the new shell', () => {
         if (m.docOverflow > 1) problems.push(`${at} document overflow ${m.docOverflow}px`)
       }
       // the two lists: opaque, readable (ink against the face of the panel), 44 px rows, inside the window
-      // T01 (20 Nov): the Tree opens on the Grove; a seed opens a tree, which is where the Branches key lives
-      await page.locator('.ww-tree-stage .tree-node').first().click()
+      // T01 (20 Nov): the Tree opens on the Grove; a tree is where the Branches key lives. 29 Nov (the graph, plan row V10): the grove is
+      // the graph itself, and a click on a node only selects it, so the tree opens from the Tree list
+      await page.locator('.ww-tree-pick').click()
+      await page.locator('.ww-tree-panel [role="radio"]', { hasText: 'Academic core' }).first().click()
       await expect(page.locator('.ww-tree-key', { hasText: 'Branches' }).first()).toBeVisible()
       for (const key of ['Tree', 'Branches']) {
         await page.locator('.ww-tree-key', { hasText: key }).first().click()

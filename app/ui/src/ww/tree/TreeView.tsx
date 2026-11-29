@@ -1,28 +1,34 @@
-// The Tree under the new shell (T01, spec 20.8): three scales on one canvas, no scroll at 1366 x 768.
-//   1  the Grove          ten seeds in a ring round one readout; a "Next up" plate and the last three records on the right
-//   2  one tree           the stage (levels of detail, keyboard model), the growth spine, the ledger line
-//   3  the node drawer    a 400 px sheet from the right; the stage beside it narrows instead of sliding under it
-// Evidence comes only through the port (ports.ts); with the null adapter every node is OPEN or LOCKED, the seeds are dashed and the
-// ledger says WAITING with its reason. Nothing is guessed, and a self-mark can never draw EVIDENCED (ledger.ts).
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, Crosshair, Maximize2, Minus, Plus } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton } from '../../shared/kit'
-import { Zones, lookV3Enabled } from '../../shell/v3'
+// The Tree under the new shell (28 Nov rebuild of T01): ONE graph of the ten trees on one canvas, in two views over the same nodes and
+// the same selection (the WHEEL and the TREE, remembered on this device), plus his own skills.
+//   scale 1  the grove: all ten trees on the canvas; NEXT UP and the evidence ledger beside it
+//   scale 2  one tree (the picker or "Show only" on a tree): the same graph cut to that tree; its growth spine and the ledger
+//   scale 3  a node is open in the node tray: any node, a locked one too, a tree, a branch, or one of his own
+// Evidence comes only through the port (ports.ts): with the null adapter every skill is OPEN or LOCKED and the ledger says WAITING with
+// its reason. Nothing is guessed, a self-mark never draws EVIDENCED (ledger.ts), and his own skills show only the entries he logged.
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, Crosshair, Maximize2, Minus, Plus, Sprout } from 'lucide-react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, IconButton, Segmented } from '../../shared/kit'
+import { PeekCtx, Zones, lookV3Enabled } from '../../shell/v3'
 import { showsNumber } from '../../shared/lamp'
 import { LampWord } from '../left/LampWord'
-import { isReducedMotion } from '../useReducedMotion'
 import { BranchSpine } from './BranchSpine'
+import { CUSTOM_KEY, MINE_BRANCH, MINE_TREE, useCustomSkills, type CustomSkill } from './custom'
+import { AddSkill, CustomDrawer, GroupDrawer } from './Drawers'
 import { EvidenceLedger } from './EvidenceLedger'
-import { GroveRing } from './GroveRing'
-import { NodeDrawer } from './NodeDrawer'
-import { TreeKey, TreeStage, type StageApi } from './TreeStage'
+import { GraphStage, TreeKey, type StageApi } from './GraphStage'
+import { MINE_NAME, buildGraph, type Graph, type Scope } from './graph'
+import type { ViewMode } from './layout'
+import { NodeDrawer, type LinkRow } from './NodeDrawer'
 import { BranchMenu, TreePicker } from './ShellBars'
-import { branchGrowth, deriveTree, growth, ledgerLines, nextUp, summarise, STATE_WORD, type Derived } from './ledger'
-import { TREES, findNode, type TreeDef } from './model'
+import { deriveTree, earned, growth, ledgerLines, nextUp, summarise, STATE_WORD, type Derived } from './ledger'
+import { TREES, allLinks, findNode, type TreeDef } from './model'
 import { TREE_PORT, useLedger, type TreePort } from './ports'
 import './tree.css'
 import './grove.css'
 import './tree-v3.css'
+import './graph.css'
+
+export { CUSTOM_KEY }
 
 export interface TreeViewProps {
   port?: TreePort
@@ -30,13 +36,18 @@ export interface TreeViewProps {
   now?: number
   trees?: TreeDef[]
   form?: 'desk' | 'phone'
-  initial?: { tree?: string; node?: string }
+  initial?: { tree?: string; node?: string; view?: ViewMode }
 }
 
 const PHONE_BELOW = 900
-let grovePlayed = false
-/** Test hook: the Grove draws in once per session, so a test that wants the first entry again resets it. */
-export const resetGroveSession = () => { grovePlayed = false }
+export const VIEW_KEY = 'ww.tree.view'
+/** Kept for the gallery and old tests: the Grove used to draw in once a session; the graph has no entry animation. */
+export const resetGroveSession = () => {}
+
+function readView(): ViewMode {
+  try { const v = window.localStorage.getItem(VIEW_KEY); return v === 'tree' ? 'tree' : 'wheel' } catch { return 'wheel' }
+}
+function writeView(v: ViewMode) { try { window.localStorage.setItem(VIEW_KEY, v) } catch { /* a private window: the choice lasts this page */ } }
 
 function usePhone(forced?: 'desk' | 'phone'): boolean {
   const q = `(max-width: ${PHONE_BELOW - 1}px)`
@@ -51,140 +62,193 @@ function usePhone(forced?: 'desk' | 'phone'): boolean {
   return forced ? forced === 'phone' : m
 }
 
+/** On the phone the node tray is a sheet behind a pill: a selection opens it, so a press always has a visible answer. */
+function PeekOnSelect({ token }: { token: number }) {
+  const peek = useContext(PeekCtx)
+  useEffect(() => {
+    if (!token) return
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 43.75rem)').matches) peek?.setOpen(2)
+  }, [token]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
 export function TreeView({ port = TREE_PORT, now: fixedNow, trees: given, form: forced, initial }: TreeViewProps) {
   const trees = useMemo(() => given ?? TREES(), [given])
   const now = useMemo(() => fixedNow ?? Date.now(), [fixedNow])
   const ledger = useLedger(port)
   const { reading } = ledger
   const phone = usePhone(forced)
-  const [treeId, setTreeId] = useState<string | null>(initial?.tree ?? null)
-  const [openId, setOpenId] = useState<string | null>(initial?.node ?? null)
+  const custom = useCustomSkills()
+  const [scope, setScope] = useState<Scope>(initial?.tree ?? 'all')
+  const [selected, setSelected] = useState<string | null>(initial?.node ?? null)
+  const [adding, setAdding] = useState<{ branch?: string } | null>(null)
+  const [mode, setModeRaw] = useState<ViewMode>(() => initial?.view ?? readView())
+  const [token, setToken] = useState(0)
   const [zoomEl, setZoomEl] = useState<HTMLSpanElement | null>(null)
   const api = useRef<StageApi | null>(null)
-  const [draw] = useState(() => { const first = !grovePlayed; grovePlayed = true; return first && !isReducedMotion() })
+  const setMode = (m: ViewMode) => { setModeRaw(m); writeView(m) }
 
-  const derivedAll = useMemo(() => new Map<string, ReadonlyMap<string, Derived>>(trees.map((t) => [t.id, deriveTree(t, reading.records, now)])), [trees, reading.records, now])
+  const derivedAll = useMemo(() => {
+    const out = new Map<string, Derived>()
+    for (const t of trees) for (const [id, d] of deriveTree(t, reading.records, now)) out.set(id, d)
+    return out as ReadonlyMap<string, Derived>
+  }, [trees, reading.records, now])
   const summaries = useMemo(() => summarise(trees, reading, now), [trees, reading, now])
   const next = useMemo(() => nextUp(trees, reading, now), [trees, reading, now])
   const counted = showsNumber(reading.state)
-  const tree = treeId ? trees.find((t) => t.id === treeId) ?? null : null
-  const derived = tree ? derivedAll.get(tree.id)! : null
-  const node = tree && openId ? tree.byId.get(openId) ?? null : null
-  const nameOf = useCallback((id: string) => findNode(id, trees)?.name ?? null, [trees])
+  const hasMine = custom.list.some((c) => c.branch === MINE_BRANCH)
+  const validScope = scope === 'all' || trees.some((t) => t.id === scope) || (scope === MINE_TREE && hasMine) ? scope : 'all'
+  const graph: Graph = useMemo(() => buildGraph(trees, custom.list, validScope), [trees, custom.list, validScope])
+  const tree = trees.find((t) => t.id === validScope) ?? null
+  const sel = selected && graph.byId.has(selected) ? selected : null
+  const selNode = sel ? graph.byId.get(sel)! : null
+  const nameOf = useCallback((id: string) => findNode(id, trees)?.name ?? custom.list.find((c) => c.id === id)?.name ?? trees.flatMap((t) => t.branches).find((b) => b.id === id)?.name ?? null, [trees, custom.list])
   const lines = useMemo(() => ledgerLines(reading.records, nameOf), [reading.records, nameOf])
+  const links = useMemo(() => allLinks(trees), [trees])
 
-  const openTree = (id: string, nodeId: string | null = null) => { setTreeId(id); setOpenId(nodeId) }
-  /** Back to the Grove; focus returns to the seed of the tree that was open. */
-  const grove = () => {
-    const id = treeId
-    setTreeId(null)
-    setOpenId(null)
-    if (id) window.setTimeout(() => document.querySelector<HTMLElement>(`.gr-seed[data-tree="${id}"]`)?.focus({ preventScroll: true }), 0)
-  }
-  const openNext = () => { if (next) openTree(next.tree.id, next.node.id) }
-  const closeNode = useCallback(() => {
-    const id = openId
-    setOpenId(null)
+  /** Select a node from the canvas (a click or Enter): nothing else moves. */
+  const select = useCallback((id: string) => { setSelected(id); setAdding(null); setToken((t) => t + 1) }, [])
+  /** Select from a tray (a chip, Next): the canvas brings the node into view only if it is off the stage. */
+  const jump = useCallback((id: string) => {
+    if (!graph.byId.has(id)) {
+      // a link into another tree: widen the canvas to the grove so it can be shown
+      setScope('all')
+      setSelected(id)
+      return
+    }
+    setSelected(id)
+    setAdding(null)
+    setToken((t) => t + 1)
+    window.setTimeout(() => api.current?.goTo(id), 0)
+  }, [graph])
+  const close = useCallback(() => {
+    const id = sel
+    setSelected(null)
+    setAdding(null)
     if (id) window.setTimeout(() => api.current?.goTo(id), 0)
-  }, [openId])
-
+  }, [sel])
+  const toScope = (s: Scope) => { setScope(s); setAdding(null); if (selected && s !== 'all' && !selected.startsWith(`${s}/`) && selected !== s) setSelected(null) }
+  const openNext = () => {
+    if (!next) return
+    setScope(next.tree.id)
+    setSelected(next.node.id)
+    setAdding(null)
+    setToken((t) => t + 1)
+  }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Escape' || (e.target as HTMLElement).closest('input, textarea, select, [role="dialog"]') || document.querySelector('.ww-tree-panel')) return   // an open list takes its own Esc
-    if (openId) { e.preventDefault(); closeNode() } else if (tree) { e.preventDefault(); grove() }
+    if (e.key !== 'Escape' || e.defaultPrevented || (e.target as HTMLElement).closest('input, textarea, select, [role="dialog"]') || document.querySelector('.ww-tree-panel')) return
+    if (adding) { e.preventDefault(); setAdding(null) }
+    else if (sel) { e.preventDefault(); close() }
+    else if (validScope !== 'all') { e.preventDefault(); toScope('all') }
   }
 
   const treeOptions = [
-    { id: 'grove', label: 'All ten (the Grove)' },
+    { id: 'all', label: 'All ten (the Grove)' },
     ...trees.map((t, i) => {
       const s = summaries[i]
       return { id: t.id, label: t.name, count: counted && s.evidenced !== null ? `${s.evidenced}/${s.nodes}` : `${s.nodes}` }
     }),
+    ...(hasMine ? [{ id: MINE_TREE, label: MINE_NAME, count: `${custom.list.filter((c) => c.branch === MINE_BRANCH).length}` }] : []),
   ]
-  const groups = tree && derived ? branchGrowth(tree, derived) : []
-  const g = tree && derived ? growth(tree, derived) : { evidenced: 0, total: 0 }
   const v3 = lookV3Enabled()
-  const startId = tree ? (next && next.tree.id === tree.id ? next.node.id : tree.nodes[0]?.id ?? null) : null
+  const startFocus = sel ?? (next && graph.byId.has(next.node.id) ? next.node.id : graph.root)
+  const g = tree ? growth(tree, derivedAll) : { evidenced: 0, total: 0 }
+  const scale = adding || sel ? 3 : validScope === 'all' ? 1 : 2
 
-  const nextPlate = (
-    <section className="tg-next" data-callout="next" aria-label="Next up">
-      <header className="tg-next-head"><span className="tg-ascii" aria-hidden="true">+--[</span><h3>NEXT UP</h3><span className="tg-ascii" aria-hidden="true">]--</span></header>
-      {next ? (
-        <>
-          <p className="tg-next-name">{next.node.name}</p>
-          <p className="tg-next-where">{next.tree.name} / {next.node.branch}</p>
-          <p className="tg-next-state"><b>{STATE_WORD.open}</b> It has been open the longest. Nothing is due and nothing counts down.</p>
-          <Button size="lg" tone="primary" onClick={openNext}>Open {next.tree.name}</Button>
-        </>
-      ) : <p className="tg-next-where">Nothing is open right now.</p>}
-    </section>
-  )
   const controls = (
     <div className="tg-controls" role="group" aria-label="View">
       <IconButton label="Zoom in (plus)" size="sm" grouped onClick={() => api.current?.zoomIn()}><Plus size={16} aria-hidden="true" /></IconButton>
       <span className="tg-zoom" ref={setZoomEl} aria-live="off">100%</span>
       <IconButton label="Zoom out (minus)" size="sm" grouped onClick={() => api.current?.zoomOut()}><Minus size={16} aria-hidden="true" /></IconButton>
-      <IconButton label="Fit the whole tree (0)" size="sm" grouped onClick={() => api.current?.fit()}><Maximize2 size={16} aria-hidden="true" /></IconButton>
-      <IconButton label="Pan up (Shift and up arrow)" size="sm" grouped onClick={() => api.current?.pan(0, -80)}><ArrowUp size={16} aria-hidden="true" /></IconButton>
-      <IconButton label="Pan down (Shift and down arrow)" size="sm" grouped onClick={() => api.current?.pan(0, 80)}><ArrowDown size={16} aria-hidden="true" /></IconButton>
-      <IconButton label="Pan left (Shift and left arrow)" size="sm" grouped onClick={() => api.current?.pan(-80, 0)}><ArrowLeft size={16} aria-hidden="true" /></IconButton>
-      <IconButton label="Pan right (Shift and right arrow)" size="sm" grouped onClick={() => api.current?.pan(80, 0)}><ArrowRight size={16} aria-hidden="true" /></IconButton>
+      <IconButton label="Fit the whole graph (0)" size="sm" grouped onClick={() => api.current?.fit()}><Maximize2 size={16} aria-hidden="true" /></IconButton>
+      <IconButton className="tg-pan" label="Pan up (Shift and up arrow)" size="sm" grouped onClick={() => api.current?.pan(0, -80)}><ArrowUp size={16} aria-hidden="true" /></IconButton>
+      <IconButton className="tg-pan" label="Pan down (Shift and down arrow)" size="sm" grouped onClick={() => api.current?.pan(0, 80)}><ArrowDown size={16} aria-hidden="true" /></IconButton>
+      <IconButton className="tg-pan" label="Pan left (Shift and left arrow)" size="sm" grouped onClick={() => api.current?.pan(-80, 0)}><ArrowLeft size={16} aria-hidden="true" /></IconButton>
+      <IconButton className="tg-pan" label="Pan right (Shift and right arrow)" size="sm" grouped onClick={() => api.current?.pan(80, 0)}><ArrowRight size={16} aria-hidden="true" /></IconButton>
     </div>
   )
-  const stage = tree && derived && tree.nodes.length > 0 ? (
+  const stage = graph.nodes.length > 0 ? (
     <div className="tg-stagewrap">
-      {v3 && <div className="tg-keyrow"><TreeKey earned={groups.filter((b) => b.done).length} branches={groups.length} counted={counted} /></div>}
-      <TreeStage key={tree.id} tree={tree} derived={derived} ledgerState={reading.state} openId={openId} onOpen={setOpenId} occluded={false} apiRef={api} startId={startId} zoomEl={zoomEl} chrome={!v3} />
+      <div className="tg-keyrow"><TreeKey counted={counted} /></div>
+      <GraphStage key={`${validScope}:${mode}`} graph={graph} mode={mode} derived={derivedAll} ledgerState={reading.state} selected={sel} onSelect={select} apiRef={api} zoomEl={zoomEl} startFocus={startFocus} />
       {controls}
     </div>
-  ) : null
+  ) : <div className="tg-planned"><p>Nothing to draw yet.</p></div>
   const bar = (
     <header className="tg-bar ww-tree-bar" role="toolbar" aria-label="Tree view">
-      {tree && <Button size="sm" grouped onClick={grove}><ChevronLeft size={16} aria-hidden="true" />Grove</Button>}
-      <TreePicker value={tree?.id ?? 'grove'} options={treeOptions} onChange={(id) => (id === 'grove' ? grove() : openTree(id))} />
-      {tree && <BranchMenu options={groups.map((b) => ({ id: b.id, label: b.name, count: counted ? `${b.earned}/${b.total}` : `${b.total}` }))}
-        stats={counted ? `${g.evidenced} of ${g.total} nodes evidenced.` : `${g.total} nodes written. Evidence is not counted yet.`}
-        onPick={(id) => api.current?.toBranch(tree.branches.findIndex((b) => b.id === id))} />}
-      <Button size="sm" grouped onClick={openNext} disabledReason={next ? undefined : 'Nothing is open.'} title="Jump to the open node that has waited longest"><Crosshair size={16} aria-hidden="true" />Next</Button>
-      {!v3 && <h2 className="tg-title"><span className="tg-ascii" aria-hidden="true">+--[ </span>{tree ? tree.name : 'GROVE'}<span className="tg-ascii" aria-hidden="true"> ]--</span></h2>}
+      {validScope !== 'all' && !v3 && <Button size="sm" grouped onClick={() => toScope('all')}><ChevronLeft size={16} aria-hidden="true" />Grove</Button>}
+      <TreePicker value={validScope} options={treeOptions} onChange={(id) => toScope(id)} />
+      {tree && <BranchMenu options={tree.branches.map((b) => { const e = b.nodes.filter((n) => earned(derivedAll.get(n.id)?.state ?? 'locked')).length; return { id: b.id, label: b.name, count: counted ? `${e}/${b.nodes.length}` : `${b.nodes.length}` } })}
+        stats={counted ? `${g.evidenced} of ${g.total} skills evidenced.` : `${g.total} skills written. Evidence is not counted yet.`}
+        onPick={(id) => jump(id)} />}
+      <Segmented<ViewMode> label="View" variant="compact" value={mode} onChange={setMode} options={[{ id: 'wheel', label: 'Wheel' }, { id: 'tree', label: 'Tree' }]} />
+      <Button size="sm" grouped onClick={openNext} disabledReason={next ? undefined : 'Nothing is open.'} title="Open the open skill that has waited longest"><Crosshair size={16} aria-hidden="true" />Next</Button>
+      <Button size="sm" grouped onClick={() => { setAdding({ branch: selNode?.kind === 'branch' ? selNode.id : selNode?.branch ?? (tree ? tree.branches[0]?.id : undefined) }); setToken((t) => t + 1) }}><Sprout size={16} aria-hidden="true" />Add a skill</Button>
+      {!v3 && <h2 className="tg-title">{tree ? tree.name : validScope === MINE_TREE ? MINE_NAME : 'GROVE'}</h2>}
       {!v3 && <span className="tg-bar-lamp"><LampWord state={reading.state} /><span className="tg-bar-why">{reading.reason}</span></span>}
     </header>
   )
-  const drawerEl = tree && node && derived ? (
-    <NodeDrawer tree={tree} node={node} derived={derived} reading={reading} writable={port.writable} onAdd={ledger.add} onRemove={ledger.remove} onClose={closeNode} onJump={(id) => { setOpenId(id); api.current?.goTo(id) }} takeFocus={!v3} />
-  ) : null
+
+  const linkRows = (id: string, dir: 'out' | 'in'): LinkRow[] => links.filter((l) => (dir === 'out' ? l.from === id : l.to === id)).map((l) => {
+    const other = dir === 'out' ? l.to : l.from
+    const n = findNode(other, trees)
+    const t = n ? trees.find((x) => x.id === n.tree) : null
+    return { id: other, name: n?.name ?? other, where: t && n ? `${t.name} / ${n.branch}` : '', state: derivedAll.get(other)?.state ?? null, why: l.why }
+  })
+
+  let tray: React.ReactNode
+  if (adding) {
+    tray = <AddSkill trees={trees} custom={custom.list} initialBranch={adding.branch} persisted={custom.persisted}
+      onAdd={(s) => { const row = custom.add(s, Date.now()); setAdding(null); if (s.branch === MINE_BRANCH && validScope !== 'all') setScope(MINE_TREE); setSelected(row.id); setToken((t) => t + 1) }}
+      onCancel={() => setAdding(null)} />
+  } else if (selNode?.kind === 'skill' && selNode.node) {
+    const t = trees.find((x) => x.id === selNode.node!.tree)!
+    tray = <NodeDrawer tree={t} node={selNode.node} derived={derivedAll} reading={reading} writable={port.writable} onAdd={ledger.add} onRemove={ledger.remove} onClose={close} onJump={jump} takeFocus={!v3}
+      uses={linkRows(selNode.id, 'out')} usedByLinks={linkRows(selNode.id, 'in')} />
+  } else if (selNode?.kind === 'mine' && selNode.custom) {
+    const c: CustomSkill = selNode.custom
+    tray = <CustomDrawer skill={c} graph={graph} nameOf={nameOf} persisted={custom.persisted} now={now}
+      onLog={(at, note) => custom.log(c.id, { at, note })} onUnlog={(i) => custom.unlog(c.id, i)} onRemove={() => { custom.remove(c.id); setSelected(null) }} onJump={jump} onClose={close} />
+  } else if (selNode) {
+    tray = <GroupDrawer node={selNode} graph={graph} trees={trees} derived={derivedAll} ledgerState={reading.state} reason={reading.reason} onJump={jump} onClose={close}
+      onScope={validScope === 'all' && selNode.kind === 'tree' ? (id) => toScope(id) : undefined} onAddHere={(b) => { setAdding({ branch: b }); setToken((x) => x + 1) }} />
+  }
+
+  const nextPlate = (
+    <section className="tg-next" data-callout="next" aria-label="Next up">
+      <header className="tg-next-head"><h3>NEXT UP</h3></header>
+      {next ? (
+        <>
+          <p className="tg-next-name">{next.node.name}</p>
+          <p className="tg-next-where">{next.tree.name} / {next.node.branch}</p>
+          <p className="tg-next-state"><b>{STATE_WORD.open}</b> It has been open the longest. Nothing is due and nothing counts down.</p>
+          <Button size="lg" tone="primary" onClick={openNext}>Open {next.node.name}</Button>
+        </>
+      ) : <p className="tg-next-where">Nothing is open right now.</p>}
+    </section>
+  )
+  const hint = (
+    <div className="tg-v3-hint">
+      {validScope === 'all' && nextPlate}
+      <p>Press any node to read what it is, its state in words, its evidence and what unlocks it: locked and untouched ones too. Nothing on the canvas moves when you press.</p>
+    </div>
+  )
+  const ledgerEl = <EvidenceLedger state={reading.state} reason={reading.reason} lines={lines} />
+  const lamp = <LampWord state={reading.state} />
 
   if (v3) {
-    // The v3 look: three trays. The Grove is GROVE / NEXT UP / EVIDENCE; an open tree is CANVAS / NODE / GROWTH, with the widest
-    // share to the canvas. Every tray still reads the one ledger state, so the lamp and its reason are on screen at every scale.
-    const lamp = <LampWord state={reading.state} />
-    const ledgerEl = <EvidenceLedger state={reading.state} reason={reading.reason} lines={lines} />
-    const growing = !!tree && tree.nodes.length > 0
     return (
-      <div className="tg tg-v3" data-form={phone ? 'phone' : 'desk'} data-scale={tree ? (node ? 3 : 2) : 1} data-lamp={reading.state} onKeyDown={onKeyDown}>
+      <div className="tg tg-v3" data-form={phone ? 'phone' : 'desk'} data-scale={scale} data-lamp={reading.state} data-view={mode} onKeyDown={onKeyDown}>
         <Zones
-          ratio={growing ? [2.35, 1.05, 0.8] : [1.9, 1, 0.95]}
+          ratio={[2.35, 1.05, 0.8]}
           first={{
-            job: tree ? 'CANVAS' : 'GROVE', chip: lamp, peek: { name: tree ? 'Node' : 'Next up', lamp: reading.state === 'live' ? 'live' : 'waiting', note: counted ? undefined : 'nothing counted yet' },
-            children: (
-              <>
-                {bar}
-                {!tree ? (
-                  <div className="ww-tree-stage tg-grove-stage">
-                    <GroveRing trees={summaries} onOpen={(id) => openTree(id, null)} state={reading.state} reason={reading.reason} draw={draw} />
-                  </div>
-                ) : growing ? stage : <div className="tg-planned"><p>Not built yet. Branches listed, nodes not written.</p></div>}
-              </>
-            ),
+            job: tree ? 'CANVAS' : 'GROVE', chip: lamp, peek: { name: 'Node', lamp: reading.state === 'live' ? 'live' : 'waiting', note: counted ? undefined : 'nothing counted yet' },
+            children: <>{bar}{stage}<PeekOnSelect token={token} /></>,
           }}
-          second={{
-            job: tree ? 'NODE' : 'NEXT UP', peek: { name: tree ? 'Node' : 'Next up' },
-            children: !tree ? nextPlate : drawerEl ?? (
-              <p className="tg-v3-hint">{growing ? 'Pick a node on the canvas to see what it is, its evidence, what it needs and the one next step.' : 'No node to open yet.'}</p>
-            ),
-          }}
+          second={{ job: adding ? 'ADD A SKILL' : 'NODE', peek: { name: adding ? 'Add a skill' : 'Node' }, children: tray ?? hint }}
           third={{
             job: tree ? 'GROWTH' : 'EVIDENCE', peek: { name: 'Evidence', lamp: reading.state === 'live' ? 'live' : 'waiting', note: reading.state === 'live' ? undefined : 'nothing recorded' },
-            children: tree && growing ? <><BranchSpine growth={g} state={reading.state} reason={reading.reason} name={tree.name} />{ledgerEl}</> : ledgerEl,
+            children: tree ? <><BranchSpine growth={g} state={reading.state} reason={reading.reason} name={tree.name} />{ledgerEl}</> : ledgerEl,
           }}
         />
       </div>
@@ -192,36 +256,14 @@ export function TreeView({ port = TREE_PORT, now: fixedNow, trees: given, form: 
   }
 
   return (
-    <div className="tg" data-form={phone ? 'phone' : 'desk'} data-scale={tree ? (node ? 3 : 2) : 1} data-drawer={node ? 'open' : undefined} data-lamp={reading.state} onKeyDown={onKeyDown}>
+    <div className="tg" data-form={phone ? 'phone' : 'desk'} data-scale={scale} data-drawer={tray ? 'open' : undefined} data-lamp={reading.state} data-view={mode} onKeyDown={onKeyDown}>
       {bar}
-
-      {!tree ? (
-        <div className="tg-grove">
-          <div className="ww-tree-stage tg-grove-stage">
-            <GroveRing trees={summaries} onOpen={(id) => openTree(id, null)} state={reading.state} reason={reading.reason} draw={draw} />
-          </div>
-          <aside className="tg-side" aria-label="Next up and the ledger">
-            {nextPlate}
-            <EvidenceLedger state={reading.state} reason={reading.reason} lines={lines} />
-          </aside>
-        </div>
-      ) : tree.nodes.length === 0 ? (
-        <div className="tg-planned"><p>Not built yet. Branches listed, nodes not written.</p></div>
-      ) : (
-        <>
-          <div className="tg-body">
-            <BranchSpine growth={g} state={reading.state} reason={reading.reason} name={tree.name} />
-            {stage}
-          </div>
-          <EvidenceLedger className="tg-foot" state={reading.state} reason={reading.reason} lines={lines} />
-        </>
-      )}
-
-      {tree && node && derived && (
-        <div className="tg-drawer">
-          <NodeDrawer tree={tree} node={node} derived={derived} reading={reading} writable={port.writable} onAdd={ledger.add} onRemove={ledger.remove} onClose={closeNode} onJump={(id) => { setOpenId(id); api.current?.goTo(id) }} />
-        </div>
-      )}
+      <div className={tree ? 'tg-body' : 'tg-body tg-body-graph'}>
+        {tree && <BranchSpine growth={g} state={reading.state} reason={reading.reason} name={tree.name} />}
+        {stage}
+      </div>
+      <EvidenceLedger className="tg-foot" state={reading.state} reason={reading.reason} lines={lines} />
+      {tray && <div className="tg-drawer">{tray}</div>}
     </div>
   )
 }

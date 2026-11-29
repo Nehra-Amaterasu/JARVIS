@@ -43,12 +43,22 @@ export interface ViewportOptions {
   sens: MutableRefObject<number>
   /** Called once when the last loop stops, with the view centre in layout units. */
   onRest?: (centre: { x: number; y: number; k: number }) => void
+  /** Screen px "fit" keeps round the bounds (names drawn outside the marks need it). Default 16 x 8, the old fit. */
+  pad?: (size: { w: number; h: number }) => { x: number; y: number }
 }
 
-export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions) {
+export function useViewport({ bounds, occluded, sens, onRest, pad }: ViewportOptions) {
   const stage = useRef<HTMLDivElement | null>(null)
   const svg = useRef<SVGSVGElement | null>(null)
   const g = useRef<SVGGElement | null>(null)
+  /** The name layer: drawn in screen px for zoom `labelK`; between rests it is moved (and, mid-zoom, scaled) with the view, so a pan or a
+   *  zoom costs no React render and the names land again, at 12 px, when the motion stops. */
+  const labels = useRef<SVGGElement | null>(null)
+  const labelK = useRef(1)
+  const padRef = useRef(pad)
+  padRef.current = pad
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ d: number; k: number; cx: number; cy: number; vx: number; vy: number } | null>(null)
   const zoomText = useRef<HTMLSpanElement | null>(null)
   const view = useRef<View>({ x: 0, y: 0, k: 1 })
   const target = useRef<View>({ x: 0, y: 0, k: 1 })
@@ -66,7 +76,7 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
   const [ready, setReady] = useState(false)
 
   const moving = (on: boolean) => stage.current?.setAttribute('data-moving', on ? 'true' : 'false')
-  const busy = () => !!(frame.current || tween.current || ease.current || inertia.current.active || drag.current?.moved)
+  const busy = () => !!(frame.current || tween.current || ease.current || inertia.current.active || drag.current?.moved || pinch.current)
 
   const visible = useCallback((): Box => {
     const { w, h } = size.current
@@ -91,10 +101,12 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
     frames.current += 1
     const v = view.current
     g.current?.setAttribute('transform', `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${v.k.toFixed(4)})`)
+    const s = v.k / (labelK.current || 1)
+    labels.current?.setAttribute('transform', Math.abs(s - 1) < 1e-4 ? `translate(${v.x.toFixed(1)},${v.y.toFixed(1)})` : `translate(${v.x.toFixed(1)},${v.y.toFixed(1)}) scale(${s.toFixed(4)})`)
     svg.current?.classList.toggle('lod-far', v.k < LOD_K)
     if (zoomText.current) zoomText.current.textContent = `${Math.round(v.k * 100)}%`
     // a plain write (drag, key, button) has no loop of its own: it is at rest as soon as it is painted
-    if (!tween.current && !ease.current && !inertia.current.active && !drag.current?.moved) rest()
+    if (!tween.current && !ease.current && !inertia.current.active && !drag.current?.moved && !pinch.current) rest()
   }, [rest])
   const schedule = useCallback(() => {
     moving(true)
@@ -114,10 +126,15 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
     schedule()
   }, [schedule])
 
+  const padOf = useCallback(() => {
+    const r = visible()
+    return padRef.current?.({ w: r.w, h: r.h }) ?? { x: 16, y: 8 }
+  }, [visible])
   const fitK = useCallback(() => {
     const r = visible()
-    return clamp(Math.min((r.w - 32) / bounds.w, (r.h - 16) / bounds.h), 0.05, K_MAX)
-  }, [bounds, visible])
+    const p = padOf()
+    return clamp(Math.min((r.w - 2 * p.x) / bounds.w, (r.h - 2 * p.y) / bounds.h), 0.02, K_MAX)
+  }, [bounds, visible, padOf])
 
   const animateTo = useCallback((to: View, ms?: number) => {
     stopAnim()
@@ -164,6 +181,7 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
   const fit = useCallback((instant = false) => {
     const k = fitK()
     kMin.current = Math.min(k * 0.6, 0.3)
+    stage.current?.setAttribute('data-fit-k', k.toFixed(4))
     const r = visible()
     const to = { k, x: r.x + (r.w - bounds.w * k) / 2 - bounds.x * k, y: r.y + (r.h - bounds.h * k) / 2 - bounds.y * k }
     if (instant) jump(to)
@@ -270,14 +288,41 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
     if (b.ox || b.oy) animateTo(b.to, BACK_MS)
   }
 
+  /** Two fingers: the zoom follows the spread and the pair's midpoint stays under the fingers. */
+  const startPinch = () => {
+    const [a, b] = [...pointers.current.values()]
+    const r = svg.current?.getBoundingClientRect()
+    if (!a || !b || !r) return
+    stopAnim()
+    drag.current = null
+    dragged.current = true   // the second finger turns a tap into a gesture: no click lands on a node
+    pinch.current = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), k: view.current.k, cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, vx: view.current.x, vy: view.current.y }
+    moving(true)
+  }
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointers.current.size === 2) { svg.current?.setPointerCapture?.(e.pointerId); startPinch(); return }
     stopAnim()
     target.current = { ...view.current }
     dragged.current = false
     drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: view.current.x, vy: view.current.y, moved: false, samples: [] }
   }
   const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const pz = pinch.current
+    if (pz && pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()]
+      const r = svg.current!.getBoundingClientRect()
+      const k = clamp(pz.k * (Math.hypot(a.x - b.x, a.y - b.y) / pz.d), kMin.current, K_MAX)
+      const mx = (a.x + b.x) / 2 - r.left
+      const my = (a.y + b.y) / 2 - r.top
+      // the layout point that sat under the first midpoint stays under the moving midpoint
+      const lx = (pz.cx - pz.vx) / pz.k
+      const ly = (pz.cy - pz.vy) / pz.k
+      jump({ k, x: mx - lx * k, y: my - ly * k })
+      return
+    }
     const d = drag.current
     if (!d || d.id !== e.pointerId) return
     const dx = e.clientX - d.sx
@@ -292,7 +337,12 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
     if (d.samples.length > 12) d.samples.shift()
     jump(resisted({ ...view.current, x: d.vx + dx, y: d.vy + dy }).v)
   }
-  const onPointerUp = () => {
+  const onPointerUp = (e?: RPointerEvent<SVGSVGElement>) => {
+    if (e) pointers.current.delete(e.pointerId)
+    if (pinch.current) {
+      if (pointers.current.size < 2) { pinch.current = null; drag.current = null; settleBack(); schedule() }
+      return
+    }
     const d = drag.current
     drag.current = null
     svg.current?.classList.remove('panning')
@@ -331,7 +381,7 @@ export function useViewport({ bounds, occluded, sens, onRest }: ViewportOptions)
   const onMouseDown = (e: RMouseEvent) => e.preventDefault()
 
   return {
-    stage, svg, g, zoomText, ready, fit, fitBox, centerOn, centreOf, view,
+    stage, svg, g, labels, labelK, zoomText, ready, fit, fitBox, centerOn, centreOf, view, fitK, apply, jump,
     zoomIn: () => zoomBy(1.3),
     zoomOut: () => zoomBy(1 / 1.3),
     handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onClickCapture, onMouseDown },

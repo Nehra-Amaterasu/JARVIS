@@ -1,0 +1,113 @@
+/* The Tree as a graph (28 Nov rebuild). Monochrome first: marks and edges are ink on the tray, the accent is only the selected node's
+   ring; a state is told by shape and glyph (SkillNode), never by colour alone. Strokes do not scale with the zoom
+   (vector-effect: non-scaling-stroke), so a far view is a map of fine lines and dots and a near view is not drawn in heavy pen. */
+
+.gs { --gs-face: var(--surface-sunk); --gs-halo: var(--surface-sunk); }
+/* under v3 the graph is drawn straight on the canvas tray (a view never puts a well inside a tray), so a mark's face and a name's halo are
+   the tray's own colour (--c-tray: opaque with the glass off, .94 to .95 with it on) */
+:root[data-look='v3'] .tg-v3 .gs { --gs-face: var(--c-tray); --gs-halo: var(--c-tray); background: transparent; box-shadow: none; border-radius: 0; }
+.gs[data-placed='false'] .gs-svg { visibility: hidden; }
+.gs-svg .tree-node { cursor: pointer; }
+.gs-svg * { vector-effect: non-scaling-stroke; }
+
+/* edges: the parent-to-child step is a fine solid line; a link between skills is quieter, dotted; the selection's own edges are ink */
+.ge { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ge-tree { stroke: var(--ink-3); stroke-width: 1; }
+.ge-met { stroke: var(--ink-1); stroke-width: 1.5; }
+.ge-link { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 1 4; }
+.ge-tree.ge-hl { stroke: var(--ink-1); stroke-width: 2; }
+.ge-link.ge-hl { stroke: var(--ink-1); stroke-width: 1.5; stroke-dasharray: 4 3; }
+
+/* skills: the hexagon of SkillNode on the tray's own colour, so an edge stops at the outline */
+.gs .sn-ring, .gs .sn-compact { fill: var(--gs-face); }
+/* the selection is ONE solid accent ring outside the mark; the mark keeps its own state drawing (a locked node stays dashed), so a chosen
+   node never loses the shape that says its state (29 Nov: the state's dash ran into the halo and a chosen locked node read as a dotted
+   green blob) */
+.gs .sn-halo, .gs .gn-halo,
+:root[data-look='v3'] .tg-v3 .gs .sn:focus-visible .sn-halo { fill: none; stroke: var(--accent, var(--accent-fill)); stroke-width: 2; stroke-dasharray: none; pointer-events: none; }
+.gs .sn-rel, .gs .gn-rel { fill: none; stroke: var(--ink-2); stroke-width: 1.25; stroke-dasharray: none; pointer-events: none; }
+:root[data-look='v3'] .tg-v3 .gs .sn[data-selected='true'], :root[data-look='v3'] .tg-v3 .gs .sn[data-selected='true'] .sn-ring,
+:root[data-look='v3'] .tg-v3 .gs .sn[data-selected='true'] .sn-compact, .gs .sn[data-selected='true'] .sn-ring { stroke: var(--ink-1); stroke-width: 1.5; }
+:root[data-look='v3'] .tg-v3 .gs .sn[data-selected='true'][data-state='locked'] .sn-ring,
+:root[data-look='v3'] .tg-v3 .gs .sn[data-selected='true'][data-state='locked'] .sn-compact { stroke: var(--ink-3); }
+
+/* the far form (under 45 % zoom a hexagon is under 8 px): its outline only, filled when it holds evidence; the glyph comes back nearer */
+.gs .sn-dot { fill: var(--gs-face); stroke: var(--ink-1); stroke-width: 1; }
+.gs .sn-dot[data-state='locked'] { stroke: var(--ink-3); }
+.gs .sn-dot[data-state='progress'] { fill: var(--ink-2); }
+.gs .sn-dot[data-state='evidenced'], .gs .sn-dot[data-state='stale'] { fill: var(--ink-1); }
+
+/* the root, a tree, a branch: circles, so they never read as a skill; his own skills: a rounded square with a plus */
+.gn-face { fill: var(--gs-face); stroke: var(--ink-2); stroke-width: 1.5; }
+.gn-root .gn-face { stroke: var(--ink-1); stroke-width: 2; }
+.gn-root .gn-inner { fill: var(--ink-1); stroke: none; }
+.gn-tree .gn-face { stroke: var(--ink-1); stroke-width: 1.5; }
+.gn-tree .gn-inner { fill: none; stroke: var(--ink-2); stroke-width: 1; }
+.gn-branch .gn-face { fill: var(--ink-2); stroke: var(--gs-face); stroke-width: 2; }
+.gn-mine-face { fill: var(--gs-face, var(--surface-sunk)); stroke: var(--ink-1); stroke-width: 1.5; }
+.gn-mine-tick { fill: none; stroke: var(--ink-1); stroke-width: 1.5; stroke-linecap: round; }
+.gn[data-selected='true'] .gn-face, .gn[data-selected='true'] .gn-mine-face { stroke: var(--accent, var(--accent-fill)); stroke-width: 3; }
+.gn:hover .gn-face, .gn:hover .gn-mine-face, .gs .sn:hover .sn-ring, .gs .sn-compact:hover { stroke-width: 2.5; }
+
+/* the keyboard's place: a ring outside the mark, in the focus colour, on every node kind */
+.gs .tree-node:focus { outline: none; }
+.gs .tree-node:focus-visible,
+:root[data-look='v3'] .tg-v3 .gs .tree-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: 50%; }
+
+/* names: 12 px at every zoom, on a halo of the tray's own colour so an edge under a name never cuts it */
+.gl { font-family: var(--font-ui); fill: var(--ink-1); stroke: var(--gs-halo); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; pointer-events: none; user-select: none; }
+.gl-node { fill: var(--ink-1); }
+.gl-rim { fill: var(--ink-2); }
+.gl[data-sel='true'] { fill: var(--ink-1); font-weight: 700; }
+
+/* the key row above the stage: six states, the two edges and his own skills */
+.tg-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-width: 0; }
+.tg-key .tg-legend, :root[data-look='v3'] .tg-v3 .tg-keyrow .tg-key .tg-legend { position: static; pointer-events: none; gap: 0 var(--space-2); }
+.tg-key .tg-legend li, :root[data-look='v3'] .tg-v3 .tg-keyrow .tg-key .tg-legend li { gap: var(--space-1); font: 500 0.6875rem/1.25rem var(--font-ui); letter-spacing: 0; color: var(--ink-2); }
+:root[data-look='v3'] .tg-v3 .tg-keyrow .tg-key .tg-legend svg { width: auto; height: 1.125rem; }
+.tg-key .tg-legend .ge, .tg-key .tg-legend .gn-mine-face { vector-effect: none; }
+.tg-key .tg-count { position: static; font: 500 0.6875rem/1rem var(--font-mono); color: var(--ink-2); }
+
+.tg-body.tg-body-graph { grid-template-columns: minmax(0, 1fr); }
+/* the key is a row of its own in every look (in the classic grid it took the stage's column and left the stage 0 px wide) */
+.tg-stagewrap > .tg-keyrow { grid-column: 1 / -1; min-width: 0; }
+.tg-stagewrap { grid-template-rows: auto minmax(0, 1fr); }
+
+/* the trays: a plain head for a tree, a branch, his own skill and the form; every control 44 px */
+.nd-head.nd-head-plain, :root[data-look='v3'] .tg-v3 .nd-head.nd-head-plain { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'kick close' 'title title'; align-items: center; gap: var(--space-1) var(--space-3); }
+.nd-head-plain .nd-kicker { grid-area: kick; margin: 0; font: 600 0.6875rem/1rem var(--font-mono); letter-spacing: .08em; color: var(--ink-2); }
+.nd-head-plain .nd-close, .tg .nd-head-plain > button, :root[data-look='v3'] .tg-v3 .nd-head.nd-head-plain .nd-close { grid-area: close; position: static; inset: auto; justify-self: end; }
+.nd-head-plain .nd-title { grid-area: title; }
+.nd-device { margin: 0; font: 400 0.75rem/1rem var(--font-ui); color: var(--ink-2); }
+.nd-count { margin: 0; font: 400 0.875rem/1.25rem var(--font-ui); color: var(--ink-1); }
+.nd-count b { font: 600 1.25rem/1.5rem var(--font-mono); font-variant-numeric: tabular-nums; }
+.nd-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font: 500 0.75rem/1rem var(--font-ui); color: var(--ink-2); }
+.nd-field > span { color: var(--ink-2); }
+.nd-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); min-width: 0; }
+.nd-grow { flex: 1 1 10rem; min-width: 0; }
+.nd-input { min-height: 44px; width: 100%; min-width: 0; font: 400 0.875rem/1.25rem var(--font-ui); }
+select.nd-input { padding-inline: var(--space-2); }
+.nd-parts, .nd-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.nd-links { flex-direction: column; flex-wrap: nowrap; gap: var(--space-2); }
+.nd-links li { display: flex; flex-direction: column; gap: var(--space-1); }
+.nd-why-link { margin: 0; font: 400 0.75rem/1rem var(--font-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+.nd-chip .nd-chip-where { font: 400 0.6875rem/1rem var(--font-ui); color: var(--ink-2); margin-inline-start: var(--space-1); }
+.nd-chip { flex-wrap: wrap; max-width: 100%; text-align: left; }
+.nd-planned { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font: 400 0.75rem/1rem var(--font-ui); color: var(--ink-2); }
+.nd-addskill { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* the view control sits in the bar with the other keys. At 1366 the canvas tray is 601 px: the tree picker, Branches, Wheel / Tree, Next
+   and Add a skill fit one row only when Branches shows its icon and count (its name stays on the key for a screen reader) and the Grove
+   key steps aside (the picker's first row is the Grove, and Esc goes back), so the stage keeps the row's 52 px */
+.tg-v3 .tg-bar .ww-seg { flex: none; }
+:root[data-look='v3'] .tg-v3 .tg-bar .ww-tree-key:not(.ww-tree-pick) .ww-tree-key-v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the phone (the shell's 700 px breakpoint): the key took three rows and the pan arrows a second row of 44 px keys, which left the stage
+   334 x 224 at 390 x 844 (measured 29 Nov). A finger pans and pinches, and the node sheet says every state in words, so both step aside
+   there; zoom and fit stay, in one row. */
+@media (max-width: 43.75rem) {
+  :root[data-look='v3'] .tg-v3 .tg-keyrow { display: none; }
+  :root[data-look='v3'] .tg-v3 .tg-controls .tg-pan { display: none; }
+  :root[data-look='v3'] .tg-v3 .tg-controls { flex-wrap: nowrap; justify-content: flex-end; }
+  :root[data-look='v3'] .tg-v3 .tg-stagewrap { min-height: 26rem; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+}

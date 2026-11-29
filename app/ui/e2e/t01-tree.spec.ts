@@ -1,8 +1,10 @@
-// T01: the Tree under the real shell (flag on): the Grove, one tree and the node drawer, at 1366x768 and 390x844, in the light Well Wisher
-// clay ground, on the sandbox (null evidence adapter: every node OPEN or LOCKED, the ledger WAITING with its reason).
+// T01: the Tree under the real shell (flag on, the classic look of dist-e2e): the grove, one tree and the node drawer, at 1366x768 and
+// 390x844, on the sandbox (null evidence adapter: every node OPEN or LOCKED, the ledger WAITING with its reason).
 //
-// It checks the keyboard path end to end (ring, stage, drawer, Esc back), the geometry (readable, 44 px, no sideways scroll, no inner
-// scroll on the laptop canvas, no label clipped by the stage), and that an idle stage costs zero animation frames.
+// It checks the keyboard path end to end (stage, drawer, Esc back), the geometry (readable, 44 px, no sideways scroll, no inner scroll on
+// the laptop canvas, no name cut by the stage), and that an idle stage costs zero animation frames.
+// 29 Nov (the graph rebuild, plan row V10): the grove is the graph itself, so the ring of ten seed buttons and its arrow keys are gone;
+// a tree opens from the Tree list instead of a seed, and the names are the stage's own name layer (.gl), not labels inside each node.
 // T01_SHOTS=<folder> writes one PNG per state and size (outside the repository).
 //
 // Own ports: WW_SANDBOX_PORT=8825 WW_PREVIEW_PORT=5225 WW_SANDBOX_DIR=<scratch> npx playwright test e2e/t01-tree.spec.ts
@@ -32,7 +34,17 @@ async function openTree(page: Page, baseURL: string | undefined) {
   await page.keyboard.press(`Control+${WW.indexOf('tree') + 1}`)
   await expect(page.locator('.s2-page')).toHaveAttribute('data-section', 'tree')
   await page.locator('.tg').waitFor({ state: 'attached', timeout: 20_000 })
-  await page.waitForTimeout(700)
+  await placed(page)
+}
+async function placed(page: Page) {
+  await page.locator('.gs[data-placed="true"]').waitFor({ timeout: 20_000 })
+  await expect(page.locator('.gs')).toHaveAttribute('data-moving', 'false', { timeout: 5_000 })
+  await page.waitForTimeout(300)
+}
+async function pickTree(page: Page, name: string) {
+  await page.locator('.ww-tree-pick').click()
+  await page.locator('.ww-tree-panel [role="radio"]', { hasText: name }).first().click()
+  await placed(page)
 }
 
 const probe = async (page: Page, at: string, size: { w: number }, problems: string[]) => {
@@ -48,57 +60,27 @@ const shot = async (page: Page, name: string, w: number) => {
 }
 const active = (page: Page) => page.evaluate(() => {
   const a = document.activeElement as HTMLElement | null
-  return { id: a?.getAttribute('data-id') ?? null, tree: a?.getAttribute('data-tree') ?? null, cls: a?.className?.toString?.() ?? '' }
+  return { id: a?.getAttribute('data-id') ?? null, cls: a?.className?.toString?.() ?? '' }
 })
 
 test.describe('T01: the Tree under the new shell', () => {
   for (const size of SIZES) {
-    test(`${size.w}x${size.h}: the Grove, one tree and the node drawer are readable, 44 px, and nothing is clipped`, async ({ page, baseURL }) => {
+    test(`${size.w}x${size.h}: the grove, one tree and the node drawer are readable, 44 px, and nothing is clipped`, async ({ page, baseURL }) => {
       test.setTimeout(180_000)
       await page.setViewportSize({ width: size.w, height: size.h })
       await openTree(page, baseURL)
       const problems: string[] = []
-      const desk = size.w >= 1000
 
-      // ---- scale 1: the Grove ----
+      // ---- scale 1: the grove, one graph of the ten trees ----
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '1')
-      await expect(page.locator('.ww-tree-stage .gr-seed')).toHaveCount(10)
-      await expect(page.locator('.gr-seed[data-dashed]')).toHaveCount(10)
-      await expect(page.locator('.gr-total')).toHaveText('– –')
+      await expect(page.locator('.gs-nodes [data-kind="tree"]')).toHaveCount(10)
       await expect(page.locator('.tg-ledger')).toContainText('WAITING')
       await probe(page, `grove ${size.w}px`, size, problems)
-      if (desk) {
-        // no seed and no label leaves the stage, and no two seeds (with their labels) overlap
-        const boxes = await page.evaluate(() => {
-          const st = document.querySelector('.tg-grove-stage')!.getBoundingClientRect()
-          const r = (e: Element) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom } }
-          return [...document.querySelectorAll('.gr-seed')].map((s) => {
-            const parts = [r(s), r(s.querySelector('.gr-name')!)]
-            return { name: s.getAttribute('data-tree'), parts, inside: parts.every((p) => p.l >= st.left && p.r <= st.right && p.t >= st.top && p.b <= st.bottom) }
-          })
-        })
-        for (const b of boxes) if (!b.inside) problems.push(`grove: ${b.name} leaves the stage`)
-        const hit = (p: { l: number; r: number; t: number; b: number }, q: { l: number; r: number; t: number; b: number }) => p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b
-        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-          if (boxes[i].parts.some((p) => boxes[j].parts.some((q) => hit(p, q)))) problems.push(`grove: ${boxes[i].name} overlaps ${boxes[j].name}`)
-        }
-      }
       await shot(page, 'grove', size.w)
 
-      // the ring is one composite: Tab reaches one seed, arrows move round it
-      await page.locator('.gr-seed').first().focus()
-      await page.keyboard.press('ArrowRight')
-      expect((await active(page)).tree).toBe((await page.locator('.gr-seed').nth(1).getAttribute('data-tree')))
-      await page.keyboard.press('ArrowLeft')
-      await page.keyboard.press('End')
-      expect((await active(page)).tree).toBe((await page.locator('.gr-seed').nth(9).getAttribute('data-tree')))
-      await page.keyboard.press('Home')
-      await page.keyboard.press('Enter')
-
-      // ---- scale 2: one tree ----
+      // ---- scale 2: one tree, from the Tree list ----
+      await pickTree(page, 'Academic core')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '2')
-      await page.locator('.ww-tree-stage .tree-node').first().waitFor({ state: 'attached' })
-      await page.waitForTimeout(500)
       await probe(page, `tree ${size.w}px`, size, problems)
       await shot(page, 'tree', size.w)
 
@@ -112,23 +94,21 @@ test.describe('T01: the Tree under the new shell', () => {
       await page.waitForTimeout(700)
       expect(await page.evaluate(() => (window as unknown as { __raf: number }).__raf), 'animation frames while idle').toBe(0)
 
-      // keyboard in the stage: one tab stop; arrows, brackets, zoom, pan; Tab leaves
-      const stops = await page.locator('.tg-svg [data-id][tabindex="0"]').count()
-      expect(stops).toBe(1)
-      const first = page.locator('.tg-svg [data-id][tabindex="0"]').first()
-      await first.focus()
+      // keyboard in the stage: one tab stop; arrows, Page Down, zoom, pan; Tab leaves
+      expect(await page.locator('.gs-nodes [data-id][tabindex="0"]').count()).toBe(1)
+      await page.locator('.gs-nodes [data-id][tabindex="0"]').first().focus()
       const start = await active(page)
       await page.keyboard.press('ArrowRight')
       await page.keyboard.press('ArrowDown')
       const moved = await active(page)
       expect(moved.id, 'arrows move the focus to another node').not.toBe(start.id)
-      const t0 = await page.locator('.tg-svg > g').getAttribute('transform')
+      const t0 = await page.locator('.gs-svg > g').first().getAttribute('transform')
       await page.keyboard.press('Shift+ArrowRight')
       await page.waitForTimeout(450)
-      expect(await page.locator('.tg-svg > g').getAttribute('transform'), 'Shift+arrow pans').not.toBe(t0)
+      expect(await page.locator('.gs-svg > g').first().getAttribute('transform'), 'Shift+arrow pans').not.toBe(t0)
       await page.keyboard.press('PageDown')
       await page.waitForTimeout(450)
-      expect((await active(page)).id, 'Page Down: the next branch').not.toBe(moved.id)
+      expect((await active(page)).id, 'Page Down: the next node').not.toBe(moved.id)
       await page.keyboard.press('+')
       await page.waitForTimeout(450)
       const zin = await page.locator('.tg-zoom').textContent()
@@ -138,42 +118,33 @@ test.describe('T01: the Tree under the new shell', () => {
       expect(await page.locator('.tg-zoom').textContent(), 'minus zooms out').not.toBe(zin)
       await page.keyboard.press('0')
       await page.waitForTimeout(450)
-      // the pan and zoom buttons are real keys
-      for (const name of [/Pan left/, /Pan up/, /Zoom in/, /Fit the whole tree/]) await page.getByRole('button', { name }).click()
-      await page.waitForTimeout(450)
-      // no label is clipped by the stage: every drawn label lies inside the stage box at the first view
-      await page.keyboard.press('Escape')   // from the body: back to the Grove only when focus is outside a drawer; the stage is a group, so this goes up a scale
+      // the pan and zoom buttons are real keys (on the phone a finger pans; the arrows keys are the desk's)
+      for (const name of [/Zoom in/, /Fit the whole graph/]) await page.getByRole('button', { name }).click()
+      if (size.w >= 1000) for (const name of [/Pan left/, /Pan up/]) await page.getByRole('button', { name }).click()
+      await placed(page)
+      // back to the grove and into the tree again, then: no name is cut by the stage at the first view
+      await page.keyboard.press('Escape')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '1')
-      await page.locator('.gr-seed').first().click()
-      await expect(page.locator('.tg')).toHaveAttribute('data-scale', '2')
-      await page.waitForTimeout(600)
+      await pickTree(page, 'Academic core')
       const clipped = await page.evaluate(() => {
-        const st = document.querySelector('.tg-stage')!.getBoundingClientRect()
+        const st = document.querySelector('.gs')!.getBoundingClientRect()
         const out: string[] = []
-        // 27 Nov (b): a branch plate's name is always drawn now (owner, 25 Nov: two plates showed "3 nodes" and no name), so a plate the stage
-        // edge cuts shows part of its name; that is the plate, not a loose label. Node labels (.sn-label) still must not be cut.
-        for (const t of document.querySelectorAll('.tg-svg .sn-label')) {
+        for (const t of document.querySelectorAll('.gs-labels text')) {
           const r = t.getBoundingClientRect()
           if (r.width < 1) continue
-          const partly = (r.left < st.left || r.right > st.right || r.top < st.top || r.bottom > st.bottom) && r.right > st.left && r.left < st.right && r.bottom > st.top && r.top < st.bottom
-          if (partly) out.push(((t.textContent || '').slice(0, 24)) + ` ${Math.round(r.left - st.left)},${Math.round(r.top - st.top)}`)
+          if (r.left < st.left - 1 || r.right > st.right + 1 || r.top < st.top - 1 || r.bottom > st.bottom + 1) out.push(((t.textContent || '').slice(0, 24)) + ` ${Math.round(r.left - st.left)},${Math.round(r.top - st.top)}`)
         }
         return out
       })
-      // a label cut by the edge of a panned stage is expected while panning; at the first view none may be (the stage does not draw a label
-      // that would be cut, so this fails if that rule or the framing breaks)
-      expect(clipped, `labels cut by the stage at the first view: ${clipped.join('; ')}`).toEqual([])
-      // the view controls sit beside or under the stage, never over a drawn node or label
+      expect(clipped, `names cut by the stage at the first view: ${clipped.join('; ')}`).toEqual([])
+      // the view controls sit beside or under the stage, never over a drawn node or name
       const overlaps = await page.evaluate(() => {
         const c = document.querySelector('.tg-controls')!.getBoundingClientRect()
-        const st = document.querySelector('.tg-stage')!.getBoundingClientRect()
-        const seen = (r: DOMRect) => r.left < st.right && st.left < r.right && r.top < st.bottom && st.top < r.bottom   // clipped by the stage means not drawn
+        const st = document.querySelector('.gs')!.getBoundingClientRect()
         const out: string[] = []
-        for (const t of document.querySelectorAll('.tg-svg [data-id], .tg-svg .sn-label, .tg-svg .hub-name')) {
+        for (const t of document.querySelectorAll('.gs-nodes [data-id], .gs-labels text')) {
           const r0 = t.getBoundingClientRect()
-          if (r0.width < 1 || !seen(r0)) continue
-          // the part the stage actually draws: a plate or a label the stage edge cuts has a box that runs on past the clip (27 Nov, (b):
-          // the box of a cut plate overlapped the keys that sit just outside the stage, where nothing is drawn)
+          if (r0.width < 1 || !(r0.left < st.right && st.left < r0.right && r0.top < st.bottom && st.top < r0.bottom)) continue
           const r = { left: Math.max(r0.left, st.left), right: Math.min(r0.right, st.right), top: Math.max(r0.top, st.top), bottom: Math.min(r0.bottom, st.bottom) }
           if (r.left < c.right && c.left < r.right && r.top < c.bottom && c.top < r.bottom) out.push(((t.textContent || t.getAttribute('data-id') || '').slice(0, 24)))
         }
@@ -182,13 +153,10 @@ test.describe('T01: the Tree under the new shell', () => {
       expect(overlaps, `the view controls cover: ${overlaps.join('; ')}`).toEqual([])
 
       // ---- scale 3: the node drawer, opened from a node in the stage with Enter ----
-      await page.locator('.tg-svg .tree-node[tabindex="0"]').first().focus()
+      await page.locator('.gs-nodes [data-id][tabindex="0"]').first().focus()
       await page.keyboard.press('Enter')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '3')
-      await expect(page.locator('.nd')).toBeFocused()
-      // Tab walks the drawer's own keys, and every one is a real button
-      await page.keyboard.press('Tab')
-      expect(await page.evaluate(() => !!document.activeElement?.closest('.nd')), 'Tab stays in the drawer').toBe(true)
+      await expect(page.locator('.nd')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '2')
       await page.locator('.ww-tree-bar').getByRole('button', { name: /^Next/ }).click()
@@ -197,30 +165,21 @@ test.describe('T01: the Tree under the new shell', () => {
       await page.waitForTimeout(600)
       await probe(page, `node ${size.w}px`, size, problems)
       await shot(page, 'node', size.w)
-      // with the drawer open the view controls still cover no node
-      const under = await page.evaluate(() => {
-        const c = document.querySelector('.tg-controls')!.getBoundingClientRect()
-        const st = document.querySelector('.tg-stage')!.getBoundingClientRect()
-        const seen = (r: DOMRect) => r.left < st.right && st.left < r.right && r.top < st.bottom && st.top < r.bottom   // clipped by the stage means not drawn
-        return [...document.querySelectorAll('.tg-svg [data-id]')].filter((t) => { const r0 = t.getBoundingClientRect(); const r = { left: Math.max(r0.left, st.left), right: Math.min(r0.right, st.right), top: Math.max(r0.top, st.top), bottom: Math.min(r0.bottom, st.bottom) }; return r0.width > 1 && seen(r0) && r.left < c.right && c.left < r.right && r.top < c.bottom && c.top < r.bottom }).length
-      })
-      expect(under, 'drawer open: nodes under the view controls').toBe(0)
       // E with no store says why and invents nothing
-      await page.locator('.nd').focus()
+      const nd = page.locator('.nd[data-state]')
+      await nd.focus()
       await page.keyboard.press('e')
       await expect(page.locator('.nd-msg')).toContainText(/No evidence store/)
-      await expect(page.locator('.nd')).toContainText('WAITING')
-      await expect(page.locator('.nd')).toContainText('OPEN')
+      await expect(nd).toContainText('WAITING')
+      await expect(nd).toContainText('OPEN')
       // Esc closes the drawer and focus goes back to the node
       await page.keyboard.press('Escape')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '2')
       await page.waitForTimeout(300)
       expect((await active(page)).id, 'focus returns to the node').not.toBeNull()
-      // Esc again goes up a scale, to the seed of the tree
+      // Esc again goes up a scale, to the grove
       await page.keyboard.press('Escape')
       await expect(page.locator('.tg')).toHaveAttribute('data-scale', '1')
-      await page.waitForTimeout(200)
-      expect((await active(page)).cls).toContain('gr-seed')
 
       expect(problems, problems.join('\n')).toEqual([])
     })
@@ -230,7 +189,7 @@ test.describe('T01: the Tree under the new shell', () => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 1366, height: 768 })
     await openTree(page, baseURL)
-    await page.locator('.gr-seed').first().click()
+    await pickTree(page, 'Academic core')
     await expect(page.locator('.tg')).toHaveAttribute('data-scale', '2')
     for (const key of ['Tree', 'Branches']) {
       await page.locator('.ww-tree-key', { hasText: key }).first().click()

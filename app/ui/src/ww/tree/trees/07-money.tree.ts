@@ -1,4 +1,4 @@
-import { br, type TreeSrc } from './schema'
+import { br, ln, type TreeSrc } from './schema'
 
 const tree: TreeSrc = {
   id: 'money',
@@ -16,6 +16,13 @@ const tree: TreeSrc = {
     br('Scams awareness', 'Common scam signs | Checking a sender | A reported or declined attempt'),
     br('Currency basics', 'Exchange rates | Fees and spreads | A converted budget'),
     br('Funding plan', 'Costs of a study plan | Sources of funds | A full written plan'),
+  ],
+  links: [
+    ln('money/budgeting/a-month-kept-to-the-plan', 'money/spend-log-habit/logging-for-a-month', 'You know you kept to the plan only from the log.'),
+    ln('money/loans-explained/a-repayment-table', 'academic/calculus/integrals-and-series', 'A repayment table is a geometric series.'),
+    ln('money/funding-plan/sources-of-funds', 'money/scholarship-search/a-shortlist', 'Scholarships are one source of funds.'),
+    ln('money/currency-basics/a-converted-budget', 'money/budgeting/a-monthly-plan', 'A converted budget starts from a budget.'),
+    ln('money/scams-awareness/checking-a-sender', 'influence/spotting-manipulation/pressure-and-false-urgency', 'Scams run on false urgency.'),
   ],
 }
 export default tree

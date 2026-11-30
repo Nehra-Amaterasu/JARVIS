@@ -36,6 +36,7 @@ from .. import ww_bank_store
 _TEXTS: dict[str, tuple[int, int, str]] = {}      # path -> (time of change in ns, size, text): see Store._read_text
 _TEXTS_LOCK = threading.Lock()
 _TEXTS_MAX = 512
+from .roles import is_shelved
 from .schema import (EXAM_KINDS, FLOOR_PAPERS, FLOOR_QUESTIONS, MAX_TEXT, Q_STATUSES, Q_TYPES,
                      Coverage, Crop, PaperMeta, Question, QuestionDraft)
 
@@ -579,7 +580,8 @@ class Store:
     def coverage(self, subject: str) -> Coverage:
         subject = ww_bank_store.slug(subject)
         with self._lock:
-            papers = [p for p in self._papers().values() if p.get("subject") == subject]
+            # roles.is_shelved: a shelved paper has no subject, so none is here; the one test keeps it so if that changes
+            papers = [p for p in self._papers().values() if p.get("subject") == subject and not is_shelved(p)]
             qs = [q for p in papers for q in self._questions_of(p["id"])]
         acc = [q for q in qs if q["status"] == "accepted"]
         n_acc = len(acc)
@@ -596,7 +598,7 @@ class Store:
         `sitting` is one per paper because the generator counts distinct sittings as papers."""
         subject = ww_bank_store.slug(subject)
         with self._lock:
-            papers = {p["id"]: p for p in self._papers().values() if p.get("subject") == subject}
+            papers = {p["id"]: p for p in self._papers().values() if p.get("subject") == subject and not is_shelved(p)}
             rows = []
             for pid, p in papers.items():
                 sitting = " ".join(x for x in (str(p.get("title") or ""), str(p.get("year") or "")) if x) or pid

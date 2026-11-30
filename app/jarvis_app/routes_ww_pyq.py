@@ -1,11 +1,11 @@
 """/api/mission/pyq: his own papers as a private review queue (store in ww_pyq/store.py).
 
-    GET    /api/mission/pyq/papers?subject=                 R-01 papers on file with counts of their questions
+    GET    /api/mission/pyq/papers?subject=&shelved=        R-01 papers on file with counts of their questions; shelved=1 only the shelved ones
     POST   /api/mission/pyq/papers                          R-02 type a paper in: {title, subject?, year?, exam_kind?, source_note?, questions?}
     GET    /api/mission/pyq/papers/{pid}                    R-03 one paper, its counts and which page pictures exist
     PATCH  /api/mission/pyq/papers/{pid}                    R-04 edit title, subject, year, exam_kind, source_note or role (paper, question_bank, solution, notes)
     DELETE /api/mission/pyq/papers/{pid}                    R-05 remove a paper with its questions and crops
-    GET    /api/mission/pyq/questions?paper=&subject=&status=&held=&limit=&offset=   R-06 questions in review or accepted, each pending one with what the rule held back
+    GET    /api/mission/pyq/questions?paper=&subject=&status=&held=&shelved=&limit=&offset=   R-06 questions in review or accepted, each pending one with what the rule held back
     PATCH  /api/mission/pyq/questions                       R-07 {ids, set}: accept, reject or correct questions (level 1 to 5 or null too), all or none
     GET    /api/mission/pyq/crops/{qid}                     R-08 the page crop of a question as image/png
     GET    /api/mission/pyq/coverage?subject=               R-09 what a subject has, against the floor for a pattern
@@ -18,7 +18,10 @@ will not, one of HELD_REASONS word for word; accepted and rejected ones carry nu
 questions with a reason, `held=0` only those the rule would take; `total` follows the filter and `held_counts`
 {reason: n} counts the reasons over the whole filter, not one page. A question without marks cannot be accepted
 ("Give its marks first."), and a PATCH naming one unknown
-id changes nothing. Nothing here predicts a paper or a result. The store is read at request time through
+id changes nothing. A shelved paper (wave EW15 S1: a course of an earlier term, roles.is_shelved, set by R-87) and its
+questions are left out of R-01 and R-06, their `total` and `held_counts` too, unless the call says shelved=1, which
+lists only them (R-06 for one paper by id lists its questions either way); giving a shelved paper a subject in R-04
+brings it back. Nothing here predicts a paper or a result. The store is read at request time through
 the module (ww_pyq.store.default_store) so a test can point it at a scratch folder.
 """
 from __future__ import annotations
@@ -33,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 from . import ww_bank_store
 from .ww_pyq import api, folder
 from .ww_pyq import store as store_mod
+from .ww_pyq.roles import is_shelved
 from .ww_pyq.schema import EXAM_KINDS, MAX_TEXT, Q_STATUSES, Q_TYPES
 
 SOURCE = "your papers on file"
@@ -71,6 +75,17 @@ def _counts(qs: list[dict]) -> dict:
             "accepted": sum(q["status"] == "accepted" for q in qs),
             "rejected": sum(q["status"] == "rejected" for q in qs),
             "marks_missing": sum(1 for q in qs if q.get("marks") is None)}
+
+
+def _shelved_flag(value: Optional[str]) -> bool:
+    """R-01 and R-06 hide shelved papers and their questions (wave EW15 S1) unless asked: shelved=1 lists only them."""
+    if value not in (None, "", "0", "1"):
+        raise ValueError("shelved is 1 (only the shelved ones) or 0 (the rest, as by default).")
+    return value == "1"
+
+
+def _shelf_note(n: int) -> str:
+    return f" {_plural(n, 'paper', 'papers')} of an earlier term {'is' if n == 1 else 'are'} shelved and not listed." if n else ""
 
 
 def _subject(value: Optional[str]) -> Optional[str]:
@@ -118,17 +133,25 @@ def register(app: FastAPI, svc, bus) -> None:
 
     # ------------------------------------------------------------------ papers
     @app.get("/api/mission/pyq/papers")
-    async def papers(subject: Optional[str] = None):
+    async def papers(subject: Optional[str] = None, shelved: Optional[str] = None):
         def work():
             s = _subject(subject)
+            want = _shelved_flag(shelved)
             st = _store()
             by_paper: dict[str, list] = {}
             for q in st.list_questions(subject=s):
                 by_paper.setdefault(q["paper_id"], []).append(q)
-            rows = [{**p, "counts": _counts(by_paper.get(p["id"], []))} for p in st.list_papers(s)]
+            every = st.list_papers(s)
+            n_shelf = sum(1 for p in every if is_shelved(p))
+            rows = [{**p, "counts": _counts(by_paper.get(p["id"], []))} for p in every if is_shelved(p) == want]
+            if want:
+                reason = (f"{_plural(len(rows), 'paper is', 'papers are')} shelved: courses of an earlier term."
+                          if rows else "No paper is shelved.")
+                return api.items(rows, "live" if rows else "waiting", reason, SOURCE, shelved=n_shelf)
             if not rows:
-                return api.items(rows, "waiting", "No papers on file yet.", SOURCE)
-            return api.items(rows, "live", f"{_plural(len(rows), 'paper', 'papers')} on file.", SOURCE)
+                return api.items(rows, "waiting", "No papers on file yet." + _shelf_note(n_shelf), SOURCE, shelved=n_shelf)
+            return api.items(rows, "live", f"{_plural(len(rows), 'paper', 'papers')} on file." + _shelf_note(n_shelf), SOURCE,
+                             shelved=n_shelf)
         return await run_in_threadpool(api.guard, work)
 
     @app.post("/api/mission/pyq/papers")
@@ -192,6 +215,10 @@ def register(app: FastAPI, svc, bus) -> None:
                 if changes["role"] not in ROLES:
                     raise ValueError("A paper's role is paper, question_bank, solution or notes.")
                 changes["role_source"] = "hand"          # the rule never writes over a role on file (wave EW11)
+            if changes.get("subject"):
+                # a subject he gives brings a shelved paper back (wave EW15 S1); the mark is cleared, not left to the
+                # next R-87 call, so no screen shows it shelved and with a subject at once
+                changes.update(shelved=False, shelved_reason="", shelved_course="", shelved_source="")
             p = _store().update_paper(pid, changes)
             return api.ok("live", "Paper updated.", SOURCE, paper=p)
         return await run_in_threadpool(api.guard, work)
@@ -212,7 +239,8 @@ def register(app: FastAPI, svc, bus) -> None:
     # ------------------------------------------------------------------ questions
     @app.get("/api/mission/pyq/questions")
     async def questions(paper: Optional[str] = None, subject: Optional[str] = None, status: Optional[str] = None,
-                        held: Optional[str] = None, limit: int = Query(100), offset: int = Query(0)):
+                        held: Optional[str] = None, shelved: Optional[str] = None, limit: int = Query(100),
+                        offset: int = Query(0)):
         def work():
             st = _store()
             if status in ("",):
@@ -221,10 +249,15 @@ def register(app: FastAPI, svc, bus) -> None:
                 status_ = status
             if held not in (None, "", "0", "1"):
                 raise ValueError("held is 1 (only what the rule holds back) or 0 (only what it would take).")
+            want = _shelved_flag(shelved)
             # one read of the store a call: the papers once, the questions once; the paper of each question is looked
             # up in hand (a store lookup per question read every question file again)
             papers = {p["id"]: p for p in st.list_papers()}
             rows = st.list_questions(paper_id=paper or None, status=status_, subject=_subject(subject))
+            # a shelved paper's questions are left out, so `total` and `held_counts` leave them out too; asking for one
+            # paper by its id is asking for it, so its questions are listed unless shelved is said either way
+            if not (paper and shelved in (None, "")):
+                rows = [q for q in rows if is_shelved(papers.get(q["paper_id"])) == want]
             for q in rows:
                 q["held"] = held_reason(q, papers.get(q["paper_id"]) or {})
             if held in ("0", "1"):
@@ -280,7 +313,7 @@ def register(app: FastAPI, svc, bus) -> None:
         def work():
             if not subject:
                 raise ValueError("Say which subject.")
-            cov = _store().coverage(subject)
+            cov = _store().coverage(subject)           # a shelved paper has no subject, and Store.coverage skips it too
             need_p = max(0, cov["floor_papers"] - cov["papers"])
             need_q = max(0, cov["floor_questions"] - cov["accepted"])
             if cov["floor_met"]:

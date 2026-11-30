@@ -10,8 +10,9 @@
     POST   /api/mission/pyq/prep/unaccept          R-71 {subject} every question accepted by rule goes back to pending
     POST   /api/mission/pyq/prep/levels            R-75 {subject, apply?, use_model?, limit?} a level 1 to 5 on each question: rule first, then the model in batches of 20
     POST   /api/mission/pyq/prep/solutions         R-86 {paper?, subject?, apply?, use_model?, limit?} the question part of each solution-sheet item, split at its answer marker
-    POST   /api/mission/pyq/prep/run               R-72 {steps: [subjects|reread|solutions|tags|levels|accept], subjects?, use_model?} the steps in one background job
-    GET    /api/mission/pyq/prep/run               R-73 {status, step, done, total, counts_before, counts_now, seconds, failures} of that job
+    POST   /api/mission/pyq/prep/shelve            R-87 {apply?} papers of courses of an earlier term shelved by rule: {shelved, unshelved, by_course: [{course, papers, questions}]}
+    POST   /api/mission/pyq/prep/run               R-72 {steps: "all" or [shelve|subjects|reread|solutions|tags|levels|accept], subjects?, use_model?} the steps in one background job
+    GET    /api/mission/pyq/prep/run               R-73 {status, step, done, total, counts_before, counts_now, seconds, failures, sentences} of that job
     DELETE /api/mission/pyq/prep/run               R-74 stops it after the batch or paper in hand
 
 Every step is reversible and every value names who set it: "rule", or "model" with the model's name. Nothing overwrites what he
@@ -20,10 +21,20 @@ switched off (ww_claude_cli, or rules only), means no model is called at all. A 
 in for the model. The subjects and their syllabus come from the plan store (svc.plan); an unknown subject is 404, a missing
 one 400, a plan that is not up yet 503. Every answer is the {state, reason, source, ...} envelope of ww_pyq/api.py.
 
+R-87 (wave EW15 S1, ww_pyq/shelve.py): a paper without a subject whose Classroom file's course has no subject is shelved
+(`shelved`, `shelved_reason` "a course of an earlier term", `shelved_course`, `shelved_source` "rule"); `include: false`
+on a course is not a reason. A shelved paper and its questions are in none of R-65's counts, only in `shelved`
+{papers, questions}; the model is not asked a subject for one (R-66 `counts.shelved`). A damaged manifest is fault and
+changes nothing; no sync on file is waiting and changes nothing.
+
 The job (R-72): a model batch of 20 took 30 to 50 s and reading 89 papers again 510 s on his store (28 Nov), so a screen
 cannot wait on those steps. One run at a time, on a thread of its own (app.state.pyq_prep_job), the steps in the order
-subjects, reread, solutions, tags, levels, accept, each with apply on; 409 while it, the paper desk (app.state.pyq_ingest) or
-OCR (app.state.pyq_ocr) runs, and the steps that write (R-66, R-68, R-75 and R-86 with apply, R-67, R-70, R-71) are 409
+shelve, subjects, reread, solutions, tags, drafts, levels, accept (prep.ORDER; drafts only once that step is built),
+each with apply on; `steps: "all"` is every one of them (wave EW15 S4, one press). With no `subjects` the run works for
+his focus (R-88, routes_ww_pyq_focus.py) when he has one, else for every subject; the subjects step always chooses among
+all his subjects. R-73's `sentences` [{step, sentence}] says in one sentence what each finished step did, from its own
+counts. 409 while it, the paper desk (app.state.pyq_ingest) or
+OCR (app.state.pyq_ocr) runs, and the steps that write (R-66, R-68, R-75, R-86 and R-87 with apply, R-67, R-70, R-71) are 409
 while it runs; R-86 with use_model is 409 then too, because the run may be asking the model.
 R-75 (wave EW13) and R-86 (wave EW14) answer `planned` when the model was asked for and is off or rules only is on: the rule
 part still runs. When the provider is Claude, R-86 says that the items' text left this PC.
@@ -35,11 +46,12 @@ from __future__ import annotations
 from fastapi import Body, FastAPI, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from .ww_pyq import api, assign, levels, prep, settings, solutions
+from .ww_pyq import api, assign, focus, levels, prep, settings, shelve, solutions
 from .ww_pyq import store as store_mod
 
 SOURCE = "your papers on file"
 SOURCE_RUN = "the preparation run on this PC"
+SOURCE_SHELVE = "rule on your Classroom courses: a course with no subject is of an earlier term"
 
 
 def _store():
@@ -108,6 +120,10 @@ def register(app: FastAPI, svc, bus) -> None:
             s += f" {_plural(c['from_solutions'], 'question was', 'questions were')} read out of solution sheets."
         if c.get("not_questions"):
             s += f" {_plural(c['not_questions'], 'item is', 'items are')} not a question."
+        sh = c.get("shelved") or {}
+        if sh.get("papers"):
+            s += (f" {_plural(sh['papers'], 'paper', 'papers')} with {_plural(sh['questions'], 'question', 'questions')} "
+                  f"{'is' if sh['papers'] == 1 else 'are'} shelved, from courses of an earlier term, and counted in none of these.")
         return s
 
     def desk_busy() -> bool:
@@ -128,6 +144,35 @@ def register(app: FastAPI, svc, bus) -> None:
             if not c["papers"] and not c["solutions"]["papers"]:
                 return api.ok("waiting", "No paper on file yet.", SOURCE, counts=c)
             return api.ok("live", counts_reason(c), SOURCE, counts=c)
+        return await run_in_threadpool(api.guard, work)
+
+    # ------------------------------------------------------------------ R-87
+    @app.post("/api/mission/pyq/prep/shelve")
+    async def prep_shelve(body: dict = Body(default={})):
+        def work():
+            apply = _flag(_keys(body, {"apply"}), "apply")
+            if apply:
+                not_while_running()
+            m, fault = assign.load_manifest()
+            r = shelve.shelve(_store(), m, apply)
+            extra = {k: r[k] for k in ("shelved", "unshelved", "by_course", "standing", "questions", "unmatched", "papers",
+                                       "applied")}
+            if r.get("no_manifest") is True:
+                return api.ok("fault", (fault or "The Classroom manifest could not be read.") + " No paper was shelved or brought back.",
+                              SOURCE_SHELVE, **extra)
+            if r.get("no_manifest") is False:
+                return api.ok("waiting", "No Classroom sync on file, so no paper is shelved.", SOURCE_SHELVE, **extra)
+            did, back = ("Shelved", "brought back") if apply else ("Would shelve", "would bring back")
+            reason = (f"{did} {_plural(r['shelved'], 'paper', 'papers')} of a course of an earlier term and {back} "
+                      f"{r['unshelved']}; {_plural(r['standing'], 'paper', 'papers')} with "
+                      f"{_plural(r['questions'], 'question', 'questions')} {'stands' if r['standing'] == 1 else 'stand'} shelved"
+                      f"{' after this' if not apply else ''}, from {_plural(len(r['by_course']), 'course', 'courses')}.")
+            if not apply and (r["shelved"] or r["unshelved"]):
+                reason += " Nothing was written."
+            if r["unmatched"]:
+                reason += (f" {_plural(r['unmatched'], 'paper', 'papers')} without a subject {'is' if r['unmatched'] == 1 else 'are'} "
+                           "not in the manifest and stay on the desk.")
+            return api.ok("live", reason, SOURCE_SHELVE, **extra)
         return await run_in_threadpool(api.guard, work)
 
     # ------------------------------------------------------------------ R-66
@@ -365,8 +410,11 @@ def register(app: FastAPI, svc, bus) -> None:
             steps = prep.check_steps(b.get("steps"))
             use_model = _flag(b, "use_model")
             want = b.get("subjects")
+            every = subjects()
+            mine = focus.active(_store(), [str(s["id"]).lower() for s in every if s.get("id")]) if want is None else []
             if want is None:
-                subs = subjects()
+                # his focus (R-88) when he has one, else every subject of his; a run he names subjects for takes those
+                subs = [s for sid in mine for s in every if str(s.get("id") or "").lower() == sid] if mine else every
             else:
                 if not isinstance(want, list) or not want or len(want) > prep.MAX_JOB_SUBJECTS:
                     raise ValueError(f"Give up to {prep.MAX_JOB_SUBJECTS} subject ids.")
@@ -376,7 +424,8 @@ def register(app: FastAPI, svc, bus) -> None:
             not_while_running()
             m, _ = assign.load_manifest()
             job().start(_store(), steps, subjects=subs, use_model=use_model, model=model() if use_model else prep.OFF,
-                        manifest=m, counts=counts, busy=desk_busy, every_paper=want is None)
+                        manifest=m, counts=counts, busy=desk_busy, every_paper=want is None and not mine,
+                        all_subjects=every)
             return run_answer()
         return await run_in_threadpool(api.guard, work)
 
@@ -394,6 +443,9 @@ def register(app: FastAPI, svc, bus) -> None:
 
 
 def _fields(j) -> dict:
-    """R-73's named fields at the top of the answer, beside the whole record in `run`."""
+    """R-73's named fields at the top of the answer, beside the whole record in `run`; `sentences` (wave EW15 S4) is one
+    plain sentence a finished step, from that step's own counts (prep.sentence_of)."""
     keys = ("status", "step", "done", "total", "counts_before", "counts_now", "seconds", "failures")
-    return {k: (j or {}).get(k) for k in keys} if j else {k: None for k in keys}
+    out = {k: (j or {}).get(k) for k in keys} if j else {k: None for k in keys}
+    out["sentences"] = prep.sentences(j)
+    return out

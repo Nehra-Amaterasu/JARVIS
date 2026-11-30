@@ -179,6 +179,23 @@ def test_r86_reads_each_question_file_at_most_once(env, body):
     assert most <= 1, f"R-86 {body}: one question file read {most} times in one call"
 
 
+@pytest.mark.parametrize("body", [{}, {"apply": True}])
+def test_r87_reads_each_question_file_at_most_once(env, monkeypatch, body):
+    # every paper of this store has a subject, so an apply writes nothing and the shared store stays as built; the
+    # manifest names every paper's file under a course without a subject, so each paper is looked at by the rule
+    c, st, reads = env
+    files = {f"f{i}": {"course": "c-old", "sha256": p["sha256"]} for i, p in enumerate(st.list_papers())}
+    from jarvis_app.ww_pyq import assign
+    monkeypatch.setattr(assign, "load_manifest", lambda: ({"courses": {"c-old": {"name": "Invented old course"}},
+                                                           "files": files}, ""))
+    reads.clear()
+    r = c.post(f"{B}/prep/shelve", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["shelved"] == 0 and r.json()["standing"] == 0
+    most = max(reads.values(), default=0)
+    assert most <= 1, f"R-87 {body}: one question file read {most} times in one call"
+
+
 def test_the_store_really_has_the_floor_s_size(env):
     c, st, _ = env
     assert len(st.list_papers()) == PAPERS and len(st.list_questions()) == PAPERS * PER_PAPER

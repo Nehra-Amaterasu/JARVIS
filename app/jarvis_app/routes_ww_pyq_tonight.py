@@ -8,7 +8,9 @@
     GET    /api/mission/pyq/tonight/{sid}/print       R-59 the sheet as A4 HTML through the print set of R-25
 
 The subject is the paper nearest in date on his date sheet (ww_engines inputs, the rows ww_exams reads) unless he names
-one; the topics follow the counted order of R-17 (ww_pyq.next.practise_next with the same terms, over every topic, not a
+one; with a focus (R-88, ww_pyq/focus.py) it is the nearest paper among the focus subjects, and R-55 answers
+`focus` and `passed_over` [{subject, date, days_left, why: "not in your focus"}] for each nearer paper of another
+subject (every one in the horizon when no focus subject has a paper ahead). The topics follow the counted order of R-17 (ww_pyq.next.practise_next with the same terms, over every topic, not a
 gap), one accepted question a topic, none that stood on the last three sheets of the subject. Within a topic the
 question is of the level he stands on there (ladder.stands_on over the same questions and marks as R-76, then
 ladder.order_for_sheet: that level, the nearest below, then above, unlabelled last); each item carries `level` and its
@@ -37,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import routes_ww_pyq_ladder as ladder_routes
 from . import ww_generator
-from .ww_pyq import api, ladder, next as pnext, patterns, printset, tag, tonight
+from .ww_pyq import api, focus, ladder, next as pnext, patterns, printset, tag, tonight
 from .ww_pyq.roles import counts_as_question
 from .ww_pyq import store as store_mod
 
@@ -48,6 +50,7 @@ _CLOCK_EVERY_S = 30.0            # the scheduler ticks every second; once in 30 
 _LETTERS = "ABCDEFGHIJKL"        # one print section per marks value; a sheet holds at most 12 questions
 NOT_PRINTED_NOTE = "marks not printed"
 _UNPRINTED = "__marks-not-printed__"   # stands for a null marks value through the print set, then is replaced by the note
+NOT_IN_FOCUS = "not in your focus"     # the one reason R-55 gives for a nearer paper the sheet passed over (R-88)
 
 
 def _store():
@@ -191,15 +194,39 @@ def register(app: FastAPI, svc, bus) -> None:
                           "mark": got.get(qid), "marks_note": NOT_PRINTED_NOTE if it.get("marks") is None else ""})
         return {**sheet, "items": items, "unmarked": tonight.unmarked(sheet)}
 
+    def passed_note(passed: list[dict]) -> str:
+        if not passed:
+            return ""
+        names = {str(x.get("id") or "").lower(): name_of(x) for x in subjects()}
+        rows = ", ".join(f"{names.get(r['subject'], r['subject'])} in {_plural(r['days_left'], 'day', 'days')}" for r in passed[:3])
+        more = f" and {len(passed) - 3} more" if len(passed) > 3 else ""
+        return f" Passed over, not in your focus: {rows}{more}."
+
+    def choice(st, day: str, horizon: int) -> tuple[list[dict], list[dict], list[str]]:
+        """(the papers ahead of his subjects that the sheet may take, nearest first; the nearer ones passed over; the
+        focus). With a focus (R-88) only its subjects' papers may be taken, and every paper of another subject that
+        comes before the first of them (or every one, when none of them has a paper ahead) is passed over and says why."""
+        known = {str(x.get("id") or "").lower() for x in subjects()}
+        mine = [r for r in papers_ahead(day, horizon) if r["subject"] in known]
+        want = focus.active(st, sorted(known))
+        if not want:
+            return mine, [], []
+        took = [r for r in mine if r["subject"] in want]
+        first = took[0]["date"] if took else None
+        passed = [{"subject": r["subject"], "date": r["date"], "days_left": r["days_left"], "why": NOT_IN_FOCUS}
+                  for r in mine if r["subject"] not in want and (first is None or r["date"] <= first)]
+        return took, passed, want
+
     def build(day: str, subject: Any = None) -> tuple[str, str, Optional[dict], Optional[dict], Optional[int]]:
         """(state, reason, sheet answer, subject, days_left). Nothing is written unless a sheet is made."""
         st = _store()
         s = tonight.load_settings(st)
         if subject is None:
-            known = {str(x.get("id") or "").lower() for x in subjects()}
-            ahead = [r for r in papers_ahead(day, s["horizon_days"]) if r["subject"] in known]
+            ahead, _, want = choice(st, day, s["horizon_days"])
             if not ahead:
-                return "waiting", f"No paper on the date sheet in the next {_plural(s['horizon_days'], 'day', 'days')}.", None, None, None
+                among = " among your focus subjects" if want else ""
+                return ("waiting", f"No paper{among} on the date sheet in the next {_plural(s['horizon_days'], 'day', 'days')}.",
+                        None, None, None)
             subject = ahead[0]["subject"]
         sub = subject_of(subject)
         sid_subject = str(sub["id"]).lower()
@@ -244,7 +271,7 @@ def register(app: FastAPI, svc, bus) -> None:
             day = today()
             ahead = papers_ahead(day, s["horizon_days"])
             known = {str(x.get("id") or "").lower(): x for x in subjects()}
-            mine = [r for r in ahead if r["subject"] in known]
+            mine, passed, want = choice(st, day, s["horizon_days"])
             every = tonight.list_sheets(st)            # once a call, not once a question asked of it
             sheet = next((x for x in every if x.get("date") == day
                           and (not mine or x.get("subject") == mine[0]["subject"])), None)
@@ -253,23 +280,25 @@ def register(app: FastAPI, svc, bus) -> None:
             waiting_rows = [{"id": x["id"], "date": x["date"], "subject": x["subject"], "unmarked": tonight.unmarked(x)}
                             for x in every if (x.get("date") or "") < day and tonight.unmarked(x)]
             body = {"sheet": answer_of(st, sheet) if sheet else None, "awaiting_marks": waiting_rows, "settings": s,
-                    "next_papers": public(ahead)}
+                    "next_papers": public(ahead), "focus": want, "passed_over": passed}
             if not s["on"]:
                 return api.ok("planned", f"The evening sheet is off. Switch it on and one is built at {s['hour']} each day.", SOURCE, **body)
             if not mine:
-                return api.ok("waiting", f"No paper on the date sheet in the next {_plural(s['horizon_days'], 'day', 'days')}.", SOURCE, **body)
+                among = " among your focus subjects" if want else ""
+                return api.ok("waiting", f"No paper{among} on the date sheet in the next {_plural(s['horizon_days'], 'day', 'days')}."
+                              + passed_note(passed), SOURCE, **body)
             sub = known[mine[0]["subject"]]
             if sheet is None and not accepted_of(st.list_papers(mine[0]["subject"]),
                                                  st.list_questions(subject=mine[0]["subject"], status="accepted")):
-                return api.ok("waiting", f"No accepted question for {name_of(sub)} yet.", SOURCE, **body)
+                return api.ok("waiting", f"No accepted question for {name_of(sub)} yet." + passed_note(passed), SOURCE, **body)
             if sheet is None:
                 return api.ok("live", f"Tonight's sheet is built at {s['hour']}: {name_of(sub)}, paper in "
-                                      f"{_plural(mine[0]['days_left'], 'day', 'days')}.", SOURCE, **body)
+                                      f"{_plural(mine[0]['days_left'], 'day', 'days')}." + passed_note(passed), SOURCE, **body)
             reason = tonight.reminder_text(len(sheet["items"]), name_of(known.get(sheet["subject"]) or {"id": sheet["subject"]}),
                                            days_left_for(sheet["subject"], day)) + "."
             if waiting_rows:
                 reason += f" {_plural(len(waiting_rows), 'earlier sheet is', 'earlier sheets are')} waiting for marks."
-            return api.ok("live", reason, SOURCE, **body)
+            return api.ok("live", reason + passed_note(passed), SOURCE, **body)
         return await run_in_threadpool(api.guard, work)
 
     # ------------------------------------------------------------------ R-56

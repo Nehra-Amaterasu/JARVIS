@@ -17,7 +17,9 @@ import { MeasureSheet } from '../../components/MeasureRoom'
 import { CoreDrawer } from '../core/CoreDrawer'
 import { Zones, lookV3Enabled } from '../../shell/v3'
 import { KeyBtn, Panel, effectiveSource, useNarrow, type SensesViewProps } from './parts'
-import { LearnedPanel, TeachDesk } from './TeachDesk'
+import { LearnedPanel, TeachDesk, TrainTab } from './TeachDesk'
+import { TeachPhone, TeachRecord } from './TeachPlan'
+import type { NarrateSession } from '../../lib/teachTrain'
 import { TeachRingForm } from './TeachRings'
 import { splitHow, teachRings } from './model'
 import './senses.css'
@@ -26,6 +28,9 @@ import './senses-v3.css'
 export function TeachView({ state, store, toast, fixture }: SensesViewProps) {
   const narrow = useNarrow()
   const [sheet, setSheet] = useState<'measure' | 'light' | null>(null)
+  const v3 = lookV3Enabled()
+  // the narration sessions the phone flow reads once, shared with the recording flow's "what is kept" step
+  const [sessions, setSessions] = useState<NarrateSession[] | null | undefined>(undefined)
   const known = !!state.readiness
   const rings = teachRings(state.readiness)
   const lit = rings.filter((r) => r.done).length
@@ -85,16 +90,25 @@ export function TeachView({ state, store, toast, fixture }: SensesViewProps) {
     </>
   )
 
-  if (lookV3Enabled()) {
-    // Under the v3 look: teach the room (the desk), the four steps as they stand and what is left to do, then the checks the
-    // model has passed (the learned rows). It still says predicting until all four rings are lit.
+  if (v3) {
+    // Under the v3 look (package A, 30 Nov) Teach is one plan for making a recording: the first tray walks through it (what to
+    // record from the engine's plan, record, check what was kept, what is kept); the second is the phone's part as its own
+    // numbered flow; the third the model (Train, the four steps, what is left with Measure my room and First light, the learned
+    // rows). Every action of the earlier desk is still here: the place taps, Pause and Stop sit in step 2, the narration labelling
+    // is the phone flow's step 6, Train is in the third tray. It still says predicting until all four rings are lit.
     const plane = reading.state === 'live' ? 'live' : reading.state === 'simulated' ? 'simulated' : 'waiting'
+    const trainEl = (
+      <Panel tag="MOD" title="Train" className="js-p-desk" reading={state.train ? { state: fixture ? 'simulated' : 'live', since: null, reason: 'model status from the server' } : { state: 'waiting', since: null, reason: 'model status not read yet' }}>
+        {/* the recording's Start (or Stop) is the view's one accent key: Train is a plain key here */}
+        <TrainTab state={state} store={store} toast={toast} primary={false} />
+      </Panel>
+    )
     return (
       <div className="js js-teach js-v3" data-narrow={narrow ? 'true' : undefined} data-source={source}>
-        <Zones ratio={[1.75, 1.05, 1.05]}
-          first={{ job: 'TEACH', children: <div className="js3-col js3-scroll">{deskEl}</div> }}
-          second={{ job: 'PROGRESS', peek: { name: 'Four steps', lamp: plane, note: reading.reason }, children: <div className="js3-col js3-scroll">{ringsEl}{leftEl}</div> }}
-          third={{ job: 'CHECKS', peek: { name: 'What the model learned', lamp: plane, note: known ? 'predicting until all four steps are done' : 'readiness not read yet' }, children: <div className="js3-col js3-scroll">{learnedEl}</div> }} />
+        <Zones ratio={[1.9, 1.15, 1]}
+          first={{ job: 'RECORD', children: <div className="js3-col js3-scroll aan3-teach"><TeachRecord state={state} toast={toast} fixture={fixture} sessions={sessions} /></div> }}
+          second={{ job: 'PHONE', peek: { name: 'Phone recording', lamp: 'waiting', note: 'six steps, three wait on the engine' }, children: <div className="js3-col js3-scroll aan3-teach"><TeachPhone toast={toast} fixture={fixture} onSessions={setSessions} /></div> }}
+          third={{ job: 'MODEL', peek: { name: 'Train, four steps', lamp: plane, note: reading.reason }, children: <div className="js3-col js3-scroll">{trainEl}{ringsEl}{leftEl}{learnedEl}</div> }} />
         {drawersEl}
       </div>
     )

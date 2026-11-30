@@ -58,6 +58,123 @@
 :root[data-look='v3'] .js-v3 .js-p-desk .js-panel-head, :root[data-look='v3'] .js-v3 .js-panel-head { flex-wrap: wrap; }
 :root[data-look='v3'] .js-v3 .js-choice { max-width: 100%; overflow-x: auto; }
 
+/* ------------------------------------------------------------------ package A (30 Nov): the room plan is the main thing of Presence
+   Prefix aan3- (grep found it unused under app/ui/src). Monochrome: the plan is ink on the tray; the accent marks only the
+   prediction (a live value) and goes to the simulated ink when the frames are generated. No border draws a surface. */
+:root[data-look='v3'] .js-v3 .aan3-room { gap: 0.5rem; }
+:root[data-look='v3'] .js-v3 .aan3-room-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+:root[data-look='v3'] .js-v3 .aan3-room-bar .aan3-note { flex: 1 1 16rem; min-width: 0; }
+:root[data-look='v3'] .js-v3 .aan3-note { margin: 0; display: flex; flex-wrap: wrap; column-gap: 0.75rem; row-gap: 0.125rem; color: var(--ink2); font: 500 var(--t-13, 0.8125rem)/1.35 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-note span[data-first='true'] { color: var(--ink3); }
+:root[data-look='v3'] .js-v3 .aan3-room > .aan3-stage { flex: 1 1 0; min-height: 15rem; position: relative; border-radius: var(--rad-slot, 0.75rem); background: var(--surface-sunk); overflow: hidden; }
+:root[data-look='v3'] .js-v3 .aan3-plan-box { position: absolute; inset: 0; }
+:root[data-look='v3'] .js-v3 .aan3-plan-svg { display: block; }
+:root[data-look='v3'] .js-v3 .aan3-twin { position: absolute; inset: 0; }
+:root[data-look='v3'] .js-v3 .aan3-twin .js-twin-host:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+/* the twin's own labels (styles/aankhen.css, 8.5 to 10 px) read at 11 px and in ink 2 inside the room tray */
+:root[data-look='v3'] .aan3-twin :is(.tw-label, .tw-zone, .tw-sensor, .tw-ruler, .tw-bzone, .tw-area, .tw-truth, .tw-fixture b, .tw-fixture span, .tw-tag span) { font-size: 0.6875rem; }
+:root[data-look='v3'] .aan3-twin :is(.tw-zone, .tw-label, .tw-area) { color: var(--ink2); }
+
+:root[data-look='v3'] .aan3-plan-svg .aan3-wall { fill: var(--ink); fill-opacity: 0.04; stroke: none; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-floor { fill: var(--ink); fill-opacity: 0.05; stroke: var(--ink2); stroke-width: 1.4; stroke-linejoin: round; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-floor[data-hollow='true'] { fill: none; stroke-dasharray: 5 5; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-zone polygon { fill: var(--ink); fill-opacity: 0.035; stroke: var(--ink2); stroke-width: 1.3; stroke-dasharray: 5 4; stroke-linejoin: round; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-zone[data-exit='true'] polygon { stroke-dasharray: 2 4; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-zone[data-lit='true'] polygon { fill-opacity: calc(0.08 + var(--p, 0) * 0.3); stroke-dasharray: none; stroke: var(--ink); }
+:root[data-look='v3'] .aan3-plan-svg .aan3-box polygon { fill: var(--surface-raised); stroke: var(--ink3); stroke-width: 1; stroke-linejoin: round; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-box polygon[data-face='top'] { fill: var(--raised, var(--surface-raised)); }
+:root[data-look='v3'] .aan3-plan-svg .aan3-link { stroke: var(--ink2); stroke-width: 1.4; stroke-dasharray: 1 5; stroke-linecap: round; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-stem { stroke: var(--ink3); stroke-width: 1; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-end circle { fill: var(--ink); stroke: none; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-end rect { fill: none; stroke: var(--ink); stroke-width: 2; }
+/* the spread of the prediction is an outline, not a wash: in pass 2 a 12 % accent fill read as a tinted blob */
+:root[data-look='v3'] .aan3-plan-svg .aan3-pin-area { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 3 4; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-pin-ring { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-pin-dot { fill: var(--accent); }
+:root[data-look='v3'] .aan3-plan-box[data-source='simulated'] :is(.aan3-pin-area, .aan3-pin-ring) { stroke: var(--sim, var(--ink2)); }
+:root[data-look='v3'] .aan3-plan-box[data-source='simulated'] .aan3-pin-dot { fill: var(--sim, var(--ink2)); }
+:root[data-look='v3'] .aan3-plan-svg .aan3-label rect { fill: var(--pop, var(--surface-raised)); fill-opacity: 0.94; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-lead { stroke: var(--ink3); stroke-width: 1; }
+:root[data-look='v3'] .aan3-plan-svg text { font-family: var(--f-ui); dominant-baseline: auto; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-t-main { font-size: 0.8125rem; font-weight: 600; fill: var(--ink); }
+:root[data-look='v3'] .aan3-plan-svg .aan3-label[data-kind='zone'] .aan3-t-main { font-weight: 500; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-label:is([data-kind='board'], [data-kind='router'], [data-kind='box']) :is(.aan3-t-main, .aan3-t-dim) { font-size: 0.75rem; }
+:root[data-look='v3'] .aan3-plan-svg .aan3-t-dim { font-size: 0.75rem; font-weight: 500; fill: var(--ink2); }
+:root[data-look='v3'] .aan3-plan-svg .aan3-t-cap { font-size: 0.6875rem; font-weight: 650; letter-spacing: 0.08em; fill: var(--accent); }
+:root[data-look='v3'] .aan3-plan-box[data-source='simulated'] .aan3-t-cap { fill: var(--ink2); }
+
+:root[data-look='v3'] .js-v3 .aan3-legend { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; column-gap: 1rem; row-gap: 0.25rem; }
+:root[data-look='v3'] .js-v3 .aan3-legend li { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--ink2); font: 500 0.75rem/1.3 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-legend svg { flex: none; }
+:root[data-look='v3'] .js-v3 .aan3-legend .aan3-legend-head { color: var(--ink3); font: 650 0.6875rem/1.3 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-look='v3'] .js-v3 .aan3-signal > .js-pred-fanbox { align-self: flex-start; }
+:root[data-look='v3'] .aan3-legend .aan3-sw-zone { fill: none; stroke: var(--ink2); stroke-width: 1.3; stroke-dasharray: 3 2; }
+:root[data-look='v3'] .aan3-legend .aan3-sw-board { fill: var(--ink); }
+:root[data-look='v3'] .aan3-legend .aan3-sw-router { fill: none; stroke: var(--ink); stroke-width: 2; }
+:root[data-look='v3'] .aan3-legend .aan3-sw-link { stroke: var(--ink2); stroke-width: 1.6; stroke-dasharray: 1 4; stroke-linecap: round; }
+:root[data-look='v3'] .aan3-legend .aan3-sw-box { fill: var(--surface-raised); stroke: var(--ink3); }
+:root[data-look='v3'] .aan3-legend .aan3-sw-ring { fill: none; stroke: var(--accent); stroke-width: 2; }
+:root[data-look='v3'] .aan3-legend .aan3-sw-dot { fill: var(--accent); }
+/* the prediction strip under the plan: one row in the wide tray */
+/* pass 1 drew "Predicting: desk" one letter a line in a 1fr grid column: a wrapping row keeps the words whole */
+:root[data-look='v3'] .js-v3 .aan3-room .js-pred { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem; row-gap: 0.5rem; }
+:root[data-look='v3'] .js-v3 .aan3-room .js-pred-state { flex: 1 1 14rem; min-width: 0; }
+:root[data-look='v3'] .js-v3 .aan3-room .js-pred > .js-pair { flex: none; }
+/* tray 3: in a scrolling column a flex-basis of 0 let the arc's box collapse and the arc drew over its words */
+:root[data-look='v3'] .js-v3 .aan3-reading > .js-core { flex: none; }
+:root[data-look='v3'] .js-v3 .aan3-signal .js-hud[data-c='tr'] { display: none; }
+:root[data-look='v3'] .js-v3 .aan3-signal > .js-well { flex: none; min-height: 12rem; }
+:root[data-look='v3'] .js-v3 .aan3-signal .js-stage { flex: none; aspect-ratio: 2 / 1; }
+
+/* ------------------------------------------------------------------ package A: Teach as one plan for making a recording */
+:root[data-look='v3'] .js-v3 .aan3-teach { gap: 0.75rem; }
+:root[data-look='v3'] .js-v3 .aan3-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.75rem; }
+:root[data-look='v3'] .js-v3 .aan3-step { padding: 0.75rem 0.875rem; border-radius: var(--rad-slot, 0.75rem); background: var(--surface-sunk); display: flex; flex-direction: column; gap: 0.5rem; }
+:root[data-look='v3'] .js-v3 .aan3-intro { display: block; }
+:root[data-look='v3'] .js-v3 .aan3-step-head { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
+:root[data-look='v3'] .js-v3 .aan3-step-n { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: var(--raised, var(--surface-raised)); color: var(--ink); font: 650 0.75rem/1 var(--f-mono); }
+:root[data-look='v3'] .js-v3 .aan3-step[data-state='live'] .aan3-step-n, :root[data-look='v3'] .js-v3 .aan3-step[data-state='done'] .aan3-step-n { color: var(--accent); }
+:root[data-look='v3'] .js-v3 .aan3-step-title { margin: 0; flex: 1 1 auto; color: var(--ink); font: 600 0.875rem/1.3 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-step-word { flex: none; }
+:root[data-look='v3'] .js-v3 .aan3-done { color: var(--accent); font: 650 0.6875rem/1 var(--f-mono); letter-spacing: 0.08em; }
+:root[data-look='v3'] .js-v3 .aan3-step-body { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+:root[data-look='v3'] .js-v3 .aan3-p { margin: 0; color: var(--ink2); font: 400 0.8125rem/1.45 var(--f-ui); overflow-wrap: anywhere; }
+:root[data-look='v3'] .js-v3 .aan3-p b { color: var(--ink); font-weight: 600; }
+:root[data-look='v3'] .js-v3 .aan3-wait { margin: 0; color: var(--ink3); font: 400 0.75rem/1.4 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-wait b { color: var(--ink2); font: 650 0.6875rem/1 var(--f-mono); letter-spacing: 0.08em; margin-right: 0.25rem; }
+:root[data-look='v3'] .js-v3 .aan3-eyebrow { margin: 0; color: var(--ink3); font: 650 0.6875rem/1.2 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-look='v3'] .js-v3 .aan3-rows { display: flex; flex-direction: column; gap: 0.25rem; }
+:root[data-look='v3'] .js-v3 .aan3-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr); column-gap: 0.625rem; align-items: center; min-height: 2.75rem; padding: 0.375rem 0.625rem; border-radius: var(--rad-key, 0.625rem); color: var(--ink2); font: 400 0.8125rem/1.3 var(--f-ui); cursor: pointer; }
+:root[data-look='v3'] .js-v3 .aan3-row > span { min-width: 0; overflow-wrap: anywhere; }
+:root[data-look='v3'] .js-v3 .aan3-row small { display: block; color: var(--ink3); font-size: 0.75rem; }
+:root[data-look='v3'] .js-v3 .aan3-row-head { min-height: 0; cursor: default; color: var(--ink3); font: 650 0.6875rem/1.2 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-look='v3'] .js-v3 button.aan3-row:hover { background: var(--raised, var(--surface-raised)); }
+:root[data-look='v3'] .js-v3 button.aan3-row[aria-checked='true'] { background: var(--raised, var(--surface-raised)); color: var(--ink); box-shadow: inset 0.1875rem 0 0 var(--accent); }
+:root[data-look='v3'] .js-v3 button.aan3-row:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
+:root[data-look='v3'] .js-v3 button.aan3-row:disabled { cursor: default; opacity: 0.7; }
+:root[data-look='v3'] .js-v3 .aan3-row[data-done='true'] .aan3-st { color: var(--ink); }
+:root[data-look='v3'] .js-v3 .aan3-actions { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
+:root[data-look='v3'] .js-v3 .aan3-why { color: var(--ink3); font: 400 0.75rem/1.35 var(--f-ui); flex: 1 1 12rem; }
+:root[data-look='v3'] .js-v3 .aan3-sig { margin: 0; color: var(--ink2); font: 500 0.8125rem/1.4 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-sig[data-arriving='false'] { color: var(--ink); }
+:root[data-look='v3'] .js-v3 .aan3-sig[data-arriving='false']::before { content: '\25B2  '; color: var(--fault); }
+:root[data-look='v3'] .js-v3 .aan3-now { margin: 0; display: flex; gap: 1.5rem; flex-wrap: wrap; }
+:root[data-look='v3'] .js-v3 .aan3-now dt { color: var(--ink3); font: 650 0.6875rem/1.2 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-look='v3'] .js-v3 .aan3-now dd { margin: 0.125rem 0 0; color: var(--ink); font: 600 1rem/1.3 var(--f-mono); }
+:root[data-look='v3'] .js-v3 .aan3-tiles { grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); }
+:root[data-look='v3'] .js-v3 .aan3-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.25rem; }
+:root[data-look='v3'] .js-v3 .aan3-list li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 0.5rem; color: var(--ink2); font: 400 0.8125rem/1.35 var(--f-ui); }
+:root[data-look='v3'] .js-v3 .aan3-list li > span { min-width: 0; overflow-wrap: anywhere; }
+:root[data-look='v3'] .js-v3 .aan3-list li > span:first-child { color: var(--ink); }
+:root[data-look='v3'] .js-v3 .aan3-ok { color: var(--ink); }
+:root[data-look='v3'] .js-v3 .aan3-cmd { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+:root[data-look='v3'] .js-v3 .aan3-cmd code { flex: 1 1 12rem; min-width: 0; padding: 0.5rem 0.625rem; border-radius: var(--rad-key, 0.5rem); background: var(--c-well, var(--surface-sunk)); color: var(--ink); font: 500 0.75rem/1.4 var(--f-mono); overflow-wrap: anywhere; }
+:root[data-look='v3'] .js-v3 .aan3-pair { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+:root[data-look='v3'] .js-v3 .aan3-pair img { border-radius: 0.5rem; background: var(--ink); }
+/* the narration tab sits in the phone flow's last step: its form folds to one column in the narrower tray */
+:root[data-look='v3'] .js-v3 .aan3-step .js-tabbody { padding: 0; }
+:root[data-look='v3'] .js-v3 .aan3-step .js-form { grid-template-columns: minmax(0, 1fr); }
+
 /* ------------------------------------------------------------------ the phone: the first tray scrolls inside the canvas, the other two are sheets */
 @media (max-width: 899px) {
   :root[data-look='v3'] .js.js-v3 { display: block; overflow: hidden; gap: 0; }
@@ -66,4 +183,9 @@
   :root[data-look='v3'] .js-v3 .js3-sense .js-stage { aspect-ratio: 2 / 1; flex: none; }
   :root[data-look='v3'] .js-v3 .js-p-ledger { flex: none; overflow: visible; }
   :root[data-look='v3'] .js-v3 .js3-scroll { overflow: visible; }
+  /* package A: the plan is the first thing on the phone, the full width of its tray and tall enough to read */
+  :root[data-look='v3'] .js-v3 .aan3-room > .aan3-stage { flex: none; height: auto; aspect-ratio: 4 / 3.4; min-height: 18rem; }
+  :root[data-look='v3'] .js-v3 .aan3-room .js-pred { grid-template-columns: minmax(0, 1fr); }
+  :root[data-look='v3'] .js-v3 .aan3-row { grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); row-gap: 0.125rem; }
+  :root[data-look='v3'] .js-v3 .aan3-row-head { display: none; }
 }

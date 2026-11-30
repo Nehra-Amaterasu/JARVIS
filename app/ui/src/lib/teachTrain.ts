@@ -64,6 +64,35 @@ export const startNarrate = (audio: string, session = 'latest') =>
   post<{ job: JobView; summary: NarrateSummary | null }>('/api/aankhen/narrate/label', { audio, session })
 export const setFan = (on: boolean) => post<{ ok: boolean; error?: string }>('/api/aankhen/drill/fan', { on })
 
+/** One block of the engine's drill plan (aankhen/drill.py Block.to_dict + prompt): what to record, where, how long. */
+export interface DrillBlock { idx: number; zone: string; activity: string; fan: boolean; seconds: number; kind: 'zone' | 'empty'; retry_of: number | null; prompt: string }
+/** POST /api/aankhen/drill/plan {minutes}: the day's blocks, nothing started (the route says so: "nothing started"). */
+export const planDrill = (minutes = 26) => post<{ blocks: DrillBlock[]; minutes: number }>('/api/aankhen/drill/plan', { minutes })
+
+/** A row's status from what the engine reports: the seconds this mini drill kept for its place against the row's length. The
+ *  engine does not say which rows earlier days recorded, so "not yet" means "not in this recording". */
+export function rowStatus(b: DrillBlock, kept: Record<string, number> | undefined): { done: boolean; text: string } {
+  const have = Math.round(kept?.[b.zone] ?? 0)
+  if (have >= b.seconds) return { done: true, text: `done, ${have} s kept` }
+  return { done: false, text: have > 0 ? `${have} of ${Math.round(b.seconds)} s kept` : 'not yet' }
+}
+
+/** "1 min 05 s" / "42 s": an elapsed or a length, read aloud the same way. */
+export function clock(s: number): string {
+  const t = Math.max(0, Math.round(s))
+  return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min ${String(t % 60).padStart(2, '0')} s`
+}
+
+/** Whether the board's frames are arriving, in words, from what the page holds: the socket, the last frame's source and age. */
+export function signalWords(s: { online: boolean; source: string | null | undefined; lastAt: number | null; now: number; fps: number | null }): { arriving: boolean; text: string } {
+  if (!s.online) return { arriving: false, text: 'NOT arriving: the app server is not answering.' }
+  if (s.lastAt == null || !s.source) return { arriving: false, text: 'NOT arriving: no frames from the board yet. Start the ESP32 in Presence, in the Signal tray.' }
+  const age = Math.max(0, (s.now - s.lastAt) / 1000)
+  if (age > 3) return { arriving: false, text: `NOT arriving: no frame for ${Math.round(age)} s. Until frames return this stretch keeps nothing usable.` }
+  if (s.source !== 'hardware') return { arriving: false, text: 'Simulated frames are arriving, not the board: a recording keeps only the real board.' }
+  return { arriving: true, text: `Arriving from the board: ${s.fps != null ? `${Math.round(s.fps)} frames a second, ` : ''}the last one ${age.toFixed(1)} s ago.` }
+}
+
 /** How many seconds a ✓ or a correction labels: the last 10 s (the owner's default). */
 export const CORRECT_SECONDS = 10
 /** A zone he usually stays in for this long or less is a place he walks THROUGH

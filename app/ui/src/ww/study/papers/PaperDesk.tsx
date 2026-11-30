@@ -31,6 +31,8 @@ import '../review/review.css'
 
 // the classic exam-date page is a face of this desk, loaded only when asked for (it moves, it is not rewritten)
 const Classic = lazy(() => import('../Papers').then((m) => ({ default: m.Papers })))
+// under the v3 look the face is drawn with the v3 kit (package X, 30 Nov): the same store calls as the classic page, not its old-frame styles
+const ExamDates = lazy(() => import('./ExamDates').then((m) => ({ default: m.ExamDates })))
 
 /** Everything the desk draws, with the lamp state of where it came from. */
 export interface DeskData {
@@ -269,14 +271,13 @@ export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, cl
         <Zones
           ratio="default"
           first={{
-            job: 'COVERAGE',
+            job: face === 'classic' ? 'EXAM DATES' : 'COVERAGE',
             flare: waitingTotal > 0 ? 1 : 0,
             children: (
               <div className="pp3-col pp3-cover">
                 {face === 'classic' ? (
                   <div className="pp-classic pp3-classic">
-                    {faceSwitch}
-                    <Suspense fallback={<p className="pp-notice">Opening the exam dates</p>}><Classic /></Suspense>
+                    <Suspense fallback={<>{faceSwitch}<p className="pp-notice">Opening the exam dates</p></>}><ExamDates faceSwitch={faceSwitch} /></Suspense>
                   </div>
                 ) : (
                   <>

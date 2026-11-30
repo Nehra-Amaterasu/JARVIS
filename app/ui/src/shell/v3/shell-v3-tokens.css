@@ -19,10 +19,12 @@
 
 :where([data-look='v3']) {
   /* the shell's names for the accent's two ends: solids, never a gradient */
-  --accent-hi: var(--accent);
+  /* a key's fill ends: --accent-a is the primary key's fill (ink under Neutral, the accent under every other palette) */
+  --accent-hi: var(--accent-a);
   --accent-lo: var(--accent-b);
   --s3-off-lift: transparent;
-  --s3-scrim: rgba(0, 0, 0, 0.45);
+  /* one dim for every sheet and drawer, neutral (glass.css --v3-scrim, package X) */
+  --s3-scrim: var(--v3-scrim);
   --s3-glow: transparent;
   --s3-glow-hover: transparent;
   --s3-accent-press: var(--sh-accent-press);
@@ -31,9 +33,6 @@
   --s3-kcap-bg: var(--cap-fill);
   --s3-kcap-ink: var(--cap-ink);
   --s3-kcap-sh: var(--cap-sh);
-}
-:where(:root[data-look='v3'][data-theme='clay-light'], [data-look='v3'][data-ground='light']) {
-  --s3-scrim: rgba(22, 22, 20, 0.32);
 }
 
 /* shared by both grounds: the shell's motion names (spec 2.4). Every one of them is zeroed by the reduced-motion block of

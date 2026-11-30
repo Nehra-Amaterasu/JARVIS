@@ -30,12 +30,28 @@ const sat = (hex: string) => {
 }
 
 describe('the palette set', () => {
-  it('six names: amber (the reset as it was) and five designed sets, each one plain word, and a default that is one of them', () => {
-    expect(PALETTE_IDS).toHaveLength(6)
+  it('seven names: amber (the reset as it was) and six designed sets, each one plain word, and a default that is one of them', () => {
+    // package X (30 Nov) added Neutral and made it the default: the owner read Moss's green ground as "gimmicky tints over screen"
+    expect(PALETTE_IDS).toHaveLength(7)
     expect(PALETTE_IDS[0]).toBe('amber')
     for (const id of PALETTE_IDS) expect(PALETTE_NAME[id]).toMatch(/^[A-Z][a-z]+$/)
     expect(isPaletteId(DEFAULT_PALETTE)).toBe(true)
     expect(DEFAULT_PALETTE).not.toBe('amber')
+    expect(DEFAULT_PALETTE).toBe('neutral')
+  })
+  it('the default is a TRUE neutral: ground, tray, every key step, the well and the three inks have equal channels on both grounds (HSL saturation 0, the limit is 3 percent), and its light and shade carry no hue', () => {
+    const p = PALETTES.find((x) => x.id === DEFAULT_PALETTE)!
+    for (const g of ['dark', 'light'] as const) {
+      const s = p[g]
+      for (const k of ['ground', 'tray', 'raised', 'raisedHi', 'lit', 'pop', 'well', 'ink', 'ink2', 'ink3', 'fill', 'fillPressed', 'onFill'] as const) expect(sat(s[k]!), `${g} ${k} ${s[k]}`).toBe(0)
+      for (const k of ['hi', 'lo', 'lot'] as const) {
+        const [r, gg, b] = /rgba\((\d+), (\d+), (\d+)/.exec(s[k])!.slice(1).map(Number)
+        expect(r === gg && gg === b, `${g} ${k} ${s[k]}`).toBe(true)
+      }
+      // the accent is a signal, never the primary key's fill
+      expect(s.fill).toBeTruthy()
+      expect(s.fill).not.toBe(s.accent)
+    }
     expect(new Set(PALETTES.map((p) => p.dark.accent)).size).toBe(PALETTES.length)
   })
   it('the amber swatch strip is the base of glass.css', () => {

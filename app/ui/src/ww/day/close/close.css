@@ -36,12 +36,39 @@
 .cx[data-form='phone'] .cl-capture { flex-basis: 100%; }
 .cx[data-form='phone'] .cl-capture .cl-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 
-/* the plan drawer: three lines of when, I will, for */
-.cl-drawer { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: var(--space-4); color: var(--ink-1, CanvasText); }
-.cl-row { margin: 0; padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 96px; gap: var(--space-2); align-items: end; border: 0; border-radius: var(--r-card); background: var(--surface-ground); }
-.cl-row legend { padding: 0; font: 600 12px/16px var(--font-ui); color: var(--ink-2); float: left; width: 100%; margin-bottom: var(--space-1); }
-.cl-row legend + * { clear: left; }
-.cx[data-form='phone'] .cl-row, .cl-sheet[data-place='bottom'] .cl-row { grid-template-columns: minmax(0, 1fr); }
+/* the plan drawer (package X, 30 Nov): the "Plan the day" family (plan-day.css: .pday, .pday-scroll, .pday-title, .pday-foot), three
+   lines on ONE grid, When | I will | Minutes, every field a 44 px well (dayadd.css). No card per line, no tint: a line is told by its
+   numbered title and the space above it. The ptm- prefix (plan tomorrow) is used nowhere else under src. */
+.ptm-drawer { color: var(--ink-1, CanvasText); container-type: inline-size; }
+.ptm-drawer .pday-scroll { gap: var(--space-4); }
+.ptm-line { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ptm-legend { padding: 0; margin-bottom: var(--space-2); }
+.ptm-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 6rem; grid-template-areas: 'when step min'; gap: var(--space-2); align-items: end; }
+.ptm-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.ptm-when { grid-area: when; }
+.ptm-step { grid-area: step; }
+.ptm-min { grid-area: min; }
+.ptm-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* a phone's width: When takes its own row, I will and Minutes share the next (each field still 44 px tall) */
+@container (max-width: 28rem) {
+  .ptm-grid { grid-template-columns: minmax(0, 1fr) 5.5rem; grid-template-areas: 'when when' 'step min'; }
+}
+/* the foot: what the store said on the left, Cancel and the one primary key on the right, held on screen while the lines scroll */
+.ptm-foot { align-items: center; gap: var(--space-2); }
+.ptm-say { flex: 1; min-width: 0; margin: 0; font: 400 12px/16px var(--font-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+/* slim keys (the owner, 30 Nov: the kit's keys are too fat): 36 px drawn, the kit's soft raise and press kept, and the hit area grown
+   to 48 px by a transparent 6 px layer above and below (the kit's own ::after recipe, ww/kit/controls.css). Only here and on the page's
+   "Plan tomorrow" key; the kit itself is unchanged (a later package). */
+:root[data-theme^='clay'] .ptm-foot .ww-btn,
+:root[data-theme^='clay'] .cx[data-v3] .cl-plan-key { min-height: 36px; padding-block: 0; }
+.ptm-foot .ww-btn::after,
+.cx[data-v3] .cl-plan-key::after { content: ''; position: absolute; inset-inline: 0; inset-block: -6px; }
+.ptm-foot .pday-done { min-width: 8rem; }
+@container (max-width: 28rem) {
+  .ptm-foot { flex-wrap: wrap; }
+  .ptm-say { flex-basis: 100%; }
+  .ptm-cancel, .ptm-foot .pday-done { flex: 1; min-width: 0; }
+}
 
 @media (forced-colors: active) {
   .cl-back, .cl-back-days li, .cl-plan li, .cl-rows > div { border: 1px solid CanvasText; }

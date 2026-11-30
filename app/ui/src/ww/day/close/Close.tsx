@@ -6,8 +6,8 @@
 // Honest by construction: the figures are the student's own logs (LIVE) or come through the port (the null adapter says WAITING and why). The plan
 // goes to the intent store, which is the null object today: the drawer says nothing was saved instead of pretending. The capture is opt-in, off
 // by default, kept as a line on this device only, and carries no count, no run of days and no nudge to do it.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Drawer, Field } from '../../../shared/kit'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Button, Drawer } from '../../../shared/kit'
 import { CaptureLine, type Parsed } from '../../../shared/capture'
 import { DayMark, shortDate } from '../../../shared/almanac'
 import { showsNumber, type LampState } from '../../../shared/lamp'
@@ -24,6 +24,9 @@ import { PLAN_STORE, type PlanStore } from './plan'
 import '../../../styles/design/primitive.css'
 import '../today/today.css'
 import '../week/base.css'
+// the plan drawer is the family of "Plan the day": its sections, foot and input wells are those of plan-day.css and dayadd.css
+import '../today/plan-day.css'
+import '../week/dayadd.css'
 import './close.css'
 import '../v3/day-v3.css'
 import { lookV3Enabled } from '../../../shell/look'
@@ -150,10 +153,9 @@ export function ClosePage({ port = DAY_PORT, plan = PLAN_STORE, today: fixedToda
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const phone = form === 'phone'
   const set = (i: number, k: 'cue' | 'step' | 'minutes', v: string) => setDrafts((d) => d.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
 
-  const planKey = <Button tone="primary" size="lg" className="dy-primary cl-plan-key" onClick={() => setPlanOpen(true)} data-open="plan-tomorrow" aria-keyshortcuts="p">Plan tomorrow</Button>
+  const planKey = <Button tone="primary" size="sm" className="dy-primary cl-plan-key" onClick={() => setPlanOpen(true)} data-open="plan-tomorrow" aria-keyshortcuts="p">Plan tomorrow</Button>
 
   const todayPlate = (
     <TodayPlate id="today" label="Today in one look" state={headState} reason={unread ? unread.reason : simulated ? 'invented rows, not your records' : 'your own logs'}>
@@ -203,20 +205,45 @@ export function ClosePage({ port = DAY_PORT, plan = PLAN_STORE, today: fixedToda
       )}
     </section>
   )
+  // Enter moves to the next field and saves on the last one (package X): the three lines are typed in one run, like a form on paper
+  const onField = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
+    e.preventDefault()
+    const all = [...(e.currentTarget.closest('.cl-drawer')?.querySelectorAll<HTMLInputElement>('.cl-row input') ?? [])]
+    const next = all[all.indexOf(e.currentTarget) + 1]
+    if (next) next.focus()
+    else void savePlan()
+  }
+  // The drawer, recomposed (package X, 30 Nov; the owner: "plan tomorrow scree, fix them"). Measured before at 1366 x 768: the tray's
+  // narrow width made the page call itself a phone, so the drawer rose from the bottom across the whole 1366 px window, 85 percent high,
+  // with each line a sage card of three full-width fields stacked (When, I will, For): line 3 and "Save the plan" were below the fold at
+  // both sizes, and a 55 percent grey film lay over the rest of the screen. Now it is the family of "Plan the day": a side sheet from
+  // 700 px of window up (a bottom sheet below), the three lines on one grid (When | I will | Minutes; at a phone's width When on its own
+  // row), plain sections on the sheet's own surface, and Cancel and Save held at the foot so the key is on screen at every height.
+  const sheetPlace = typeof window !== 'undefined' && window.innerWidth < 700 ? 'bottom' : 'right'
   const drawer = (
-  <Drawer open={planOpen} onClose={() => setPlanOpen(false)} title={`Plan ${shortDate(tomorrow)}`} place={phone ? 'bottom' : 'right'} className="dy-sheet cl-sheet">
-    <div className="cl-drawer">
-      <p className="dy-note">Up to three lines: when something happens, what you will do and for how long. They are your intentions, not a result.</p>
-      {drafts.map((d, i) => (
-        <fieldset key={i} className="cl-row">
-          <legend>Line {i + 1}</legend>
-          <Field label="When" value={d.cue} maxLength={60} onChange={(e) => set(i, 'cue', e.target.value)} />
-          <Field label="I will" value={d.step} maxLength={80} onChange={(e) => set(i, 'step', e.target.value)} />
-          <Field label="For" unit="min" inputMode="numeric" value={d.minutes} maxLength={3} onChange={(e) => set(i, 'minutes', e.target.value)} />
-        </fieldset>
-      ))}
-      <Button tone="primary" size="lg" onClick={() => void savePlan()} data-act="save-plan">Save the plan</Button>
-      <p className="dy-note" role="status">{planOpen ? note ?? '' : ''}</p>
+  <Drawer open={planOpen} onClose={() => setPlanOpen(false)} title={`Plan ${shortDate(tomorrow)}`} place={sheetPlace} className="dy-sheet cl-sheet">
+    <div className="pday cl-drawer ptm-drawer" data-ptm="">
+      <div className="pday-scroll">
+        <p className="pday-quiet">Up to three lines: when something happens, what you will do and for how long. They are your intentions, not a result.</p>
+        {drafts.map((d, i) => (
+          <fieldset key={i} className="cl-row ptm-line">
+            <legend className="pday-title ptm-legend"><span className="pday-n" aria-hidden="true">{i + 1}</span>Line {i + 1}</legend>
+            {/* the grid sits inside the fieldset: a legend is never a grid item, and in a grid fieldset it was drawn under the fields */}
+            <div className="ptm-grid">
+              {/* an example only on the first line: three lines of the same grey hint read as filled-in rows */}
+              <label className="ptm-field ptm-when"><span className="dadd-label">When</span><input className="dadd-input" value={d.cue} maxLength={60} autoComplete="off" placeholder={i === 0 ? 'after lunch' : undefined} enterKeyHint="next" onKeyDown={onField} onChange={(e) => set(i, 'cue', e.target.value)} /></label>
+              <label className="ptm-field ptm-step"><span className="dadd-label">I will</span><input className="dadd-input" value={d.step} maxLength={80} autoComplete="off" placeholder={i === 0 ? 'read one chapter' : undefined} enterKeyHint="next" onKeyDown={onField} onChange={(e) => set(i, 'step', e.target.value)} /></label>
+              <label className="ptm-field ptm-min"><span className="dadd-label">Minutes</span><input className="dadd-input ptm-num" value={d.minutes} maxLength={3} inputMode="numeric" autoComplete="off" placeholder={i === 0 ? '25' : undefined} enterKeyHint={i === PLAN_ROWS - 1 ? 'done' : 'next'} onKeyDown={onField} onChange={(e) => set(i, 'minutes', e.target.value)} /></label>
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      <footer className="pday-foot ptm-foot">
+        <p className="ptm-say" role="status">{planOpen ? note ?? '' : ''}</p>
+        <Button size="sm" className="ptm-cancel" onClick={() => setPlanOpen(false)} data-act="cancel-plan">Cancel</Button>
+        <Button tone="primary" size="sm" className="pday-done" onClick={() => void savePlan()} data-act="save-plan">Save the plan</Button>
+      </footer>
     </div>
   </Drawer>
   )
@@ -294,22 +321,7 @@ export function ClosePage({ port = DAY_PORT, plan = PLAN_STORE, today: fixedToda
         <Button grouped aria-pressed={capture} onClick={() => setCapture((c) => !c)} data-act="capture">{capture ? 'Capture: on' : 'Capture: off'}</Button>
       </footer>
       <p className="dy-note cl-note" role="status">{planOpen ? '' : note ?? ''}</p>
-
-      <Drawer open={planOpen} onClose={() => setPlanOpen(false)} title={`Plan ${shortDate(tomorrow)}`} place={phone ? 'bottom' : 'right'} className="dy-sheet cl-sheet">
-        <div className="cl-drawer">
-          <p className="dy-note">Up to three lines: when something happens, what you will do and for how long. They are your intentions, not a result.</p>
-          {drafts.map((d, i) => (
-            <fieldset key={i} className="cl-row">
-              <legend>Line {i + 1}</legend>
-              <Field label="When" value={d.cue} maxLength={60} onChange={(e) => set(i, 'cue', e.target.value)} />
-              <Field label="I will" value={d.step} maxLength={80} onChange={(e) => set(i, 'step', e.target.value)} />
-              <Field label="For" unit="min" inputMode="numeric" value={d.minutes} maxLength={3} onChange={(e) => set(i, 'minutes', e.target.value)} />
-            </fieldset>
-          ))}
-          <Button tone="primary" size="lg" onClick={() => void savePlan()} data-act="save-plan">Save the plan</Button>
-          <p className="dy-note" role="status">{planOpen ? note ?? '' : ''}</p>
-        </div>
-      </Drawer>
+      {drawer}
     </div>
   )
 }

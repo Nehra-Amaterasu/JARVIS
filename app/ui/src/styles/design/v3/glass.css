@@ -95,6 +95,7 @@
   --focus: #ffffff;
   --gap: #0c0c0d;
   --hair: transparent; /* no outline on a labelled control; high contrast and forced colours turn it back on */
+  --v3-scrim: rgba(0, 0, 0, 0.4); /* the dim behind a sheet: neutral, .4 on the dark ground (package X) */
 
   /* the accent, scheme A (the default): ONE instrument amber for the whole System. 8.7 to 1 on a tray as text, 9.2 to 1 under
      its own dark label. It appears as a dot, a 2 px rule, the one primary key of a view, a live value or a selected mark:
@@ -233,6 +234,7 @@
   --track: rgba(22, 22, 20, 0.1);
   --focus: #161614;
   --gap: #f1f0ec;
+  --v3-scrim: rgba(0, 0, 0, 0.18); /* a light ground needs less dim to set a sheet apart (package X) */
 
   /* the same amber, deepened for a light ground: 5.2 to 1 on a tray as text, 5.3 under its pale label */
   --accent: #8a5806;
@@ -387,8 +389,13 @@
     --state-simulated: var(--sim);
     --state-waiting: var(--ink2);
     --state-planned: var(--ink3);
-    --accent-fill: var(--accent);
+    /* the ONE primary key's fill: --accent-a, which is the accent in every palette but Neutral (there it is ink, so the accent
+       stays a signal: package X, 30 Nov). Amber's --accent-a equals its --accent, so nothing else moves */
+    --accent-fill: var(--accent-a);
     --accent-on: var(--on-accent);
+    /* the dim behind a drawer or sheet: black at an alpha, no hue and no blur (package X: the clay scrim was 23,23,23 at .55, a
+       grey film over the whole screen) */
+    --scrim: var(--v3-scrim);
     /* 28 Nov: the clay accent roles the views still read (a today notch, an accent ink, a hover fill) follow the one signal
        accent, not the clay orange, so no view keeps a second accent of its own */
     --accent-fill-hover: var(--accent-b);

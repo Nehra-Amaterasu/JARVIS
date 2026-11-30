@@ -14,7 +14,7 @@
  * its own (its swatches here are read from that file by the test). It stays so nothing breaks; it is no longer the default.
  */
 
-export type PaletteId = 'amber' | 'moss' | 'steel' | 'signal' | 'navy' | 'press'
+export type PaletteId = 'amber' | 'neutral' | 'moss' | 'steel' | 'signal' | 'navy' | 'press'
 
 /** Every colour a palette sets on one ground. All hex, so the contrast test reads them without a browser. */
 export interface GroundSet {
@@ -37,6 +37,11 @@ export interface GroundSet {
   ink3: string
   /** the signal: a dot, a 2 px rule, a live value, a selected mark, an ON switch, and the fill of the ONE primary key of a view */
   accent: string
+  /**
+   * the fill of the ONE primary key, when it is not the accent (package X, 30 Nov: Neutral paints its primary key in ink, so the
+   * accent stays a signal only). Absent: the accent is the fill, as in every palette before Neutral.
+   */
+  fill?: string
   /** the primary key pressed (two solids, never a gradient) */
   fillPressed: string
   /** the label on the fill */
@@ -70,6 +75,34 @@ export interface Palette {
 // 10-minute block" does; the first Moss pictures showed a chartreuse mark split from a dark fill under a dark label), so the
 // accent must hold 4.5 to 1 as text on the tray AND carry its label as a fill. On a light ground that rules out a pale signal
 // (chartreuse, yellow): there the palette's colour is a deep, saturated one, never a browned-down copy of the dark one.
+
+/**
+ * NEUTRAL (package X, 30 Nov, the default). The owner, after Moss: "i dont like ui, its gimiicky tints over screen". So the default is
+ * TRUE grey: every ground, tray, key, well and ink has three equal channels (HSL saturation 0 on both grounds; Moss's light ground was
+ * 22.6 percent, its tray 29.4, its keys 33.3, read from the pixels of the 30 Nov pictures). The light and shade of the soft keys are
+ * black and white at an alpha, never a warm or green shadow. The primary key is INK (a light key on the dark ground, a dark key on the
+ * light one), like Nothing's and Apple's controls, so the one colour left is a small blue SIGNAL: a lamp, the selected item's dot,
+ * an ON switch, a live value. Blue sits 210 degrees from the fault red and is the colour a screen already means by "this one".
+ */
+const NEUTRAL: Palette = {
+  id: 'neutral',
+  name: 'Neutral',
+  idea: 'True greys on both grounds and one small blue signal: the primary key is ink, colour only marks a state.',
+  dark: {
+    ground: '#0e0e0e', tray: '#171717', raised: '#212121', raisedHi: '#282828', lit: '#303030', pop: '#1c1c1c', well: '#090909',
+    ink: '#ededed', ink2: '#b3b3b3', ink3: '#8e8e8e',
+    accent: '#5aa0ff', fill: '#e8e8e8', fillPressed: '#d6d6d6', onFill: '#111111', cap: '#9e9e9e', capInk: '#0e0e0e',
+    data: '#7fd1c1', fault: '#ff5f57',
+    hi: 'rgba(255, 255, 255, 0.05)', lo: 'rgba(0, 0, 0, 0.62)', lot: 'rgba(0, 0, 0, 0.62)',
+  },
+  light: {
+    ground: '#efefef', tray: '#f9f9f9', raised: '#fdfdfd', raisedHi: '#ffffff', lit: '#ffffff', pop: '#fbfbfb', well: '#e6e6e6',
+    ink: '#161616', ink2: '#474747', ink3: '#5c5c5c',
+    accent: '#1f5fd1', fill: '#1c1c1c', fillPressed: '#2e2e2e', onFill: '#f5f5f5', cap: '#4a4a4a', capInk: '#f5f5f5',
+    data: '#2f7a6d', fault: '#b3261e',
+    hi: 'rgba(255, 255, 255, 0.9)', lo: 'rgba(0, 0, 0, 0.2)', lot: 'rgba(0, 0, 0, 0.24)',
+  },
+}
 
 /**
  * MOSS. The ground itself is the colour: a deep green-black with a green-grey ladder, one chartreuse signal. From the Awwwards
@@ -187,10 +220,14 @@ const PRESS: Palette = {
   },
 }
 
-export const PALETTES: readonly Palette[] = [MOSS, STEEL, SIGNAL, NAVY, PRESS]
+export const PALETTES: readonly Palette[] = [NEUTRAL, MOSS, STEEL, SIGNAL, NAVY, PRESS]
 
-/** The palette shown when nothing is stored. Chosen in docs/design/design-reset-1128.md, "Palettes" (the reason is there). */
-export const DEFAULT_PALETTE: PaletteId = 'moss'
+/**
+ * The palette shown when nothing is stored: Neutral since 30 Nov (it was Moss, which the owner read as a tint over the screen). Only
+ * the picker and the `palette=` fragment ever write `app.palette`, so whoever never chose lands on Neutral and whoever chose any
+ * palette, Moss included, keeps it: no stored value is rewritten.
+ */
+export const DEFAULT_PALETTE: PaletteId = 'neutral'
 export const PALETTE_KEY = 'app.palette'
 /** Every name the picker offers, amber first (it is the reset as it was), then the designed sets. */
 export const PALETTE_IDS: readonly PaletteId[] = ['amber', ...PALETTES.map((p) => p.id)]

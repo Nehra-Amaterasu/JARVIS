@@ -1,0 +1,68 @@
+/* The Exam dates face of Study > Papers under the v3 look (package X, 30 Nov). One column in the first tray: the summary line, the
+   kind filter, the list of papers on ONE grid (date and time | paper and kind | days left), then the chosen paper. Soft keys and wells
+   from the v3 tokens; no hairline, no card inside the tray, no tint: the selected row is the lit key step with the accent as a 6 px dot.
+   The exd- prefix is used nowhere else under src. Type from the strict scale (11 12 13 14 16 20). */
+.exd { display: flex; flex-direction: column; gap: var(--sp-12); min-width: 0; container-type: inline-size; color: var(--ink); font-family: var(--f-ui); }
+.exd-sum { margin: 0; font: 400 var(--t-14)/1.45 var(--f-ui); color: var(--ink2); overflow-wrap: anywhere; }
+.exd-line { margin: 0; font: 400 var(--t-14)/1.45 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+.exd-quiet { margin: 0; font: 400 var(--t-13)/1.4 var(--f-ui); color: var(--ink2); overflow-wrap: anywhere; }
+.exd-fault { color: var(--fault); }
+
+/* the list: one grid for every row, so the dates, the names and the days line up down the column */
+.exd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-6); }
+.exd-row {
+  inline-size: 100%; min-block-size: 48px; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 6.5rem; align-items: center; column-gap: var(--sp-12);
+  padding: var(--sp-8) var(--sp-12); border: 0; border-radius: var(--rad-key); background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+  font: inherit;
+}
+.exd-row:hover { background-color: var(--raised); box-shadow: var(--sh-raise); }
+.exd-row[aria-pressed='true'] { background-color: var(--lit-a); box-shadow: var(--sh-raise); }
+.exd-row:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.exd-when, .exd-what { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.exd-date { font: 600 var(--t-14)/1.3 var(--f-ui); color: var(--ink); white-space: nowrap; }
+.exd-time { font: 400 var(--t-12)/1.3 var(--f-mono); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.exd-name { font: 500 var(--t-14)/1.35 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+.exd-kind { font: 400 var(--t-12)/1.3 var(--f-ui); color: var(--ink2); }
+.exd-days { justify-self: end; display: inline-flex; align-items: center; gap: var(--sp-6); font: 500 var(--t-13)/1.3 var(--f-ui); color: var(--ink2); text-align: right; white-space: nowrap; }
+/* the soonest paper is first, and its days are in ink: the one row that decides the week */
+.exd-row[data-next='true'] .exd-days { color: var(--ink); font-weight: 650; }
+/* the selected row's mark: the accent as a 6 px dot, the signal and nothing more */
+.exd-row[aria-pressed='true'] .exd-days::before { content: ''; flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent-state); }
+
+/* the chosen paper: plain sections on the tray's own surface */
+.exd-detail { display: flex; flex-direction: column; gap: var(--sp-16); min-width: 0; padding-top: var(--sp-8); }
+.exd-dhead { display: flex; flex-direction: column; gap: var(--sp-4); }
+.exd-title { margin: 0; font: 600 var(--t-16)/1.3 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+.exd-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--sp-8); }
+.exd-facts > div { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; padding: var(--sp-8) var(--sp-12); border-radius: var(--rad-key); background: var(--c-well); box-shadow: var(--sh-press); }
+.exd-facts dt { font: 600 var(--t-11)/1.3 var(--f-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
+.exd-facts dd { margin: 0; font: 500 var(--t-14)/1.35 var(--f-ui); color: var(--ink); overflow-wrap: anywhere; }
+.exd-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-6); }
+.exd-stage { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; padding: var(--sp-8); border-radius: var(--rad-key); }
+.exd-stage-name { font: 600 var(--t-11)/1.3 var(--f-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); overflow-wrap: anywhere; }
+.exd-stage-word { font: 500 var(--t-13)/1.3 var(--f-ui); color: var(--ink2); overflow-wrap: anywhere; }
+.exd-stage[data-state='done'] .exd-stage-word, .exd-stage[data-state='current'] .exd-stage-word { color: var(--ink); }
+.exd-stage[data-state='current'] { background: var(--raised); box-shadow: var(--sh-raise); }
+.exd-sec { display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; }
+.exd-h { margin: 0; font: 600 var(--t-11)/1.4 var(--f-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
+.exd-unit { display: flex; flex-direction: column; gap: var(--sp-6); }
+.exd-unit-head { margin: 0; font: 500 var(--t-13)/1.35 var(--f-ui); color: var(--ink2); }
+.exd-chips { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.exd-chips .ww-topic { min-block-size: 44px; }
+.exd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }
+/* slim keys (the owner, 30 Nov: the kit's keys are too fat): 36 px drawn with the kit's soft raise and press, the hit area grown to
+   48 px by a transparent 6 px layer above and below (the kit's ::after recipe); only on this face, the kit itself is unchanged */
+:root[data-theme^='clay'] .exd .ww-btn { min-height: 36px; padding-block: 0; }
+.exd .ww-btn::after { content: ''; position: absolute; inset-inline: 0; inset-block: -6px; }
+.exd-practice, .exd-out { display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; }
+
+/* a phone's tray: the date sits over the days, the name takes the width */
+@container (max-width: 26rem) {
+  .exd-row { grid-template-columns: 5.25rem minmax(0, 1fr); row-gap: var(--sp-4); }
+  .exd-days { grid-column: 2; justify-self: start; }
+  .exd-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (forced-colors: active) {
+  .exd-row[aria-pressed='true'] { outline: 2px solid Highlight; }
+  .exd-facts > div, .exd-stage[data-state='current'] { border: 1px solid CanvasText; }
+}

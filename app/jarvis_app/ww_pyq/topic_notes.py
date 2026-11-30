@@ -360,7 +360,9 @@ def make(store, subject: dict, *, apply: Any, model, notes_of: Optional[Callable
             if text:
                 out["asked_with_passage"] += 1
             title = titles.get(t["unit"], "")
-            context = " ".join((t["topic"], title, str(subject.get("name") or ""), text)).lower()
+            # the topic, its unit and the subject only: his passages are NOT a licence (review, 30 Nov: one line of a
+            # student's notes that begins "Important:" would let the model write that word in the note and the answers)
+            context = " ".join((t["topic"], title, str(subject.get("name") or ""))).lower()
             fields = {"subject": subject.get("name") or sid, "unit": t["unit"], "unit_title": title or "not named",
                       "topic": t["topic"], "slots": _slots_text(slots),
                       "passages": text or "None: the student's notes do not name this topic."}
@@ -373,7 +375,9 @@ def make(store, subject: dict, *, apply: Any, model, notes_of: Optional[Callable
             rec = {"key": t["key"], "unit": t["unit"], "topic": t["topic"], **body, "links": [], "origin": ORIGIN,
                    "model": model.name, "basis": YOUR_NOTES if text else MODEL_ALONE_BASIS,
                    "passages": [s["title"] or s["file_id"] for s in sources], "unchecked": True, "flag": None,
-                   "made": _now()}
+                   # the practice questions and answers stay the model's even after he types his own note over the
+                   # model's (review, 30 Nov): no route checks them, so this is never cleared
+                   "practice_unchecked": True, "made": _now()}
             try:
                 kept = _merge(store, sid, t["key"], rec)
             except Unreadable as e:                     # damaged while the run went: stop, write nothing more
@@ -401,7 +405,7 @@ def items(store, subject: dict, unit: Any = None, key: Optional[str] = None) -> 
         rows = [r for r in rows if r.get("unit") == unit]
     if key is not None:
         rows = [r for r in rows if r.get("key") == key]
-    return [{**r, "label": label(r)} for r in rows]
+    return [{**r, "practice_unchecked": True, "label": label(r)} for r in rows]
 
 
 def _links(value: Any) -> list[dict]:
@@ -451,7 +455,7 @@ def update(store, subject: dict, key: Any, changes: Any) -> dict:
         rec = {**topics[key], **ch}
         topics[key] = rec
         write_json_atomic(_path(store, sid), {"topics": topics})
-    return {**rec, "label": label(rec)}
+    return {**rec, "practice_unchecked": True, "label": label(rec)}
 
 
 # ------------------------------------------------------------------ the sentences
@@ -508,5 +512,6 @@ def list_reason(rows: list[dict], topics: int, subject_name: str) -> str:
          f"{subject_name}: {len(rows) - alone} {'rests' if len(rows) - alone == 1 else 'rest'} on your notes and {alone} "
          f"on the model alone")
     s += f" ({MODEL_ALONE})." if alone else "."
-    s += f" {unchecked} not checked by you; {flagged} flagged wrong."
+    s += (f" {unchecked} not checked by you; {flagged} flagged wrong. Every practice question and answer is the model's "
+          "and not checked, also under a note you wrote yourself.")
     return s

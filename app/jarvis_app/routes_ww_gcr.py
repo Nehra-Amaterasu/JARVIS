@@ -448,24 +448,33 @@ def _file_item(store: sync_mod.GcrStore, rec: dict) -> dict:
 # The term a course belongs to, read from its own words (wave EW16 S5). On 30 Nov he asked for this term's courses on
 # top and the rest term by term, newest first; Classroom keeps no term, and his 32 courses say it in four ways:
 # "5th Semester", "Sec A 3rd sem", a code such as "5EC1", and a Roman numeral after a hyphen in the section.
-_TERM_WORD = re.compile(r"\b([1-8])\s*(?:st|nd|rd|th)\s*sem|\bsem(?:ester)?\s*[-:]?\s*([1-8])\b", re.I)
-_TERM_CODE = re.compile(r"\b([1-8])[A-Z]{2,3}\d?\b")
-_TERM_ROMAN = re.compile(r"(?:-|\bsem(?:ester)?\s*)(VIII|VII|VI|IV|V|III|II|I)\b")
+# The first rule (30 Nov) read a term for 7 of his 32 courses; these read it for the ways the other names say it:
+# "4sem", "5 th", "5th EC", "Vth Semester", "IIIrd Sem", "V sem", "2nd Year", "I yr" and a code whose hundreds digit
+# is the semester ("JEC_303"). A year is taken as its later semester, so second-year courses sort above third-semester
+# ones only when nothing closer is said. The order of the rules is the order of trust.
+_R = r"(VIII|VII|VI|IV|V|III|II|I)"
 _ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8}
+_TERM_RULES = (
+    (re.compile(r"(?<![A-Za-z0-9])([1-8])\s*(?:st|nd|rd|th)?\s*sem|\bsem(?:ester)?\s*[-:]?\s*([1-8])\b", re.I), 1),
+    # the numeral itself must be in capitals ("V sem"), the words around it in any case ("Vth Semester")
+    (re.compile(r"\b" + _R + r"\s*(?i:st|nd|rd|th)?\s*(?i:sem)|(?i:\bsem(?:ester)?)\s*[-:]?\s*" + _R + r"\b|-" + _R + r"\b"), 1),
+    (re.compile(r"(?<![A-Za-z0-9])([1-4])\s*(?:st|nd|rd|th)?\s*(?:year|yr)\b", re.I), 2),
+    (re.compile(r"\b" + _R + r"\s*(?i:st|nd|rd|th)?\s*(?i:year|yr)\b"), 2),
+    (re.compile(r"(?<![A-Za-z0-9])([1-8])\s*(?:st|nd|rd|th)(?![A-Za-z])", re.I), 1),
+    (re.compile(r"(?<![A-Za-z0-9])([1-8])[A-Z]{2,3}\d?(?![A-Za-z0-9])"), 1),
+    (re.compile(r"(?<![A-Za-z])[A-Z]{2,4}\s?([1-8])\d{2}(?!\d)"), 1),
+)
 
 
 def term_of(name: str, section: str) -> dict:
     """{n, source}: the semester number and which field said it ("name" or "section"); n null when neither says one."""
-    for source, text in (("name", str(name or "")), ("section", str(section or ""))):
-        m = _TERM_WORD.search(text)
-        if m:
-            return {"n": int(m.group(1) or m.group(2)), "source": source}
-        m = _TERM_CODE.search(text)
-        if m:
-            return {"n": int(m.group(1)), "source": source}
-        m = _TERM_ROMAN.search(text)
-        if m:
-            return {"n": _ROMAN[m.group(1)], "source": source}
+    for source, raw in (("name", name), ("section", section)):
+        text = str(raw or "").replace("_", " ")
+        for rule, times in _TERM_RULES:
+            m = rule.search(text)
+            if m:
+                got = next(g for g in m.groups() if g)
+                return {"n": (_ROMAN[got] if got in _ROMAN else int(got)) * times, "source": source}
     return {"n": None, "source": None}
 
 

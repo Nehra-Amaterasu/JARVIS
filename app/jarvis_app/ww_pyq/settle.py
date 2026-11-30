@@ -84,8 +84,13 @@ def undo(store: Store, sid: Optional[str] = None) -> dict:
         papers = {p["id"] for p in store.list_papers(sid)}
         ids, unread = [], []
         for q in store.list_questions():
-            if q.get("paper_id") in papers and q.get("settled") in ("taken", "aside") and q.get("status_by") == "rule":
-                (unread if q.get("marks_source") == NOT_READ else ids).append(q["id"])
+            if q.get("paper_id") not in papers or q.get("settled") not in ("taken", "aside") or q.get("status_by") != "rule":
+                continue
+            # the store clears `settled` on any hand write; these marks also catch a write made by a build of the app
+            # older than that rule, which is what runs on his PC until he restarts it
+            if "hand" in (q.get("marks_source"), q.get("tag_source"), q.get("level_source"), q.get("flag_by")):
+                continue
+            (unread if q.get("marks_source") == NOT_READ else ids).append(q["id"])
         back = {"status": "pending", "accepted_by": "", "settled": "", "set_aside": ""}
         if ids:
             store.update_questions(ids, back, "rule")

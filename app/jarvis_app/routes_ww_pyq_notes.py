@@ -127,7 +127,8 @@ def register(app: FastAPI, svc, bus) -> None:
                 return api.ok("fault", str(e), SOURCE_LIST)
             said = []
             if "note" in b["set"]:
-                said.append("your own words now stand as the note, checked by you")
+                said.append("your own words now stand as the note, checked by you; its practice questions and answers "
+                            "are still the model's and not checked")
             if "flag" in b["set"]:
                 said.append("flagged wrong; it is still listed with its flag" if rec["flag"] == "wrong" else "the flag is cleared")
             if "links" in b["set"]:

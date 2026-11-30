@@ -2,6 +2,35 @@
 
 The running research file of the engine lane (the Python side of Well Wisher). Newest section on top. The plan it serves is `docs/design/well-wisher-engine-plan.md`; the screens are the UI lane's (`docs/research/product-design-overhaul.md`).
 
+## 2026-11-30 (night): Study only until the last paper (wave EW16), and what the real store showed
+
+**Question.** The owner froze every build except Study and asked for: no review list, the topics of each subject in the paper's order with a state he sets, notes and answers for every topic, a plan built for marks, and the day's rows saved. What does his store hold, and what is the smallest set of parts that gives him that?
+
+**What was measured on a copy of his store (30 Nov, afternoon).**
+
+| Check | Number |
+|---|---|
+| Questions waiting for review | 387 |
+| of them lacking only their marks | 79 |
+| lacking a unit and topic (the tagging step's work) | 119 |
+| not questions a paper set (solution-sheet items 91, 40 characters or fewer 54, no asking 40, slides 4) | 189 |
+| One accept of 11 questions, 2 without marks, in one batch | refused whole, 400 "Give its marks first." |
+| The same 11 one by one | 9 taken, 2 refused |
+| After the settle rule (R-92) on a fresh copy | 79 taken, 200 set aside, 119 left for the tagger, none for him |
+| Papers whose accepted questions print marks | 11: marks 10 (17 questions), 7 (7), 4 (9), 2 (5), 1 (9), 5 (2); printed totals 100, 60, 20, 20 |
+| Subjects with no paper that set any topic | 4 of 9 |
+
+**The second drafting run (real store, backup `before-ew15-20261130-152329`, Haiku).** 119 calls, 6 failed, 331 questions drafted and standing unchecked: 93, 45, 60, 25, 51, 6 and 51 for seven subjects and 0 for the one with no notes on file (41 topics, no passage). Topics ready for a sheet went from 63 to 176; accepted questions from 353 to 684.
+
+**What it changed.**
+- The fault he reported ("I accept and nothing changes") has one confirmed engine cause: R-07 is all or none and one unmarked question refuses the batch. R-92 removes the need to accept at all; the screen must still print the 400's words and re-read the counts after a write (asked of the UI lane, request 34).
+- His description of the paper (5 units; a 2, a 5 and a 7 in each; 70 marks) is kept as his words in R-95, because only one paper on file prints 2, 5 and 7, and it prints a total of 60. The exam rows typed on 25 Nov from the June papers also say 60 with 5 of 2, 5 of 10 at 7, and 3 of 5 at 5. Which total is right is his to say; nothing computes a target from it until he does.
+- Ordering topics "by what papers set" is thin: for four subjects it is the syllabus order, and the map says so. Practice for each kind of question therefore comes from the notes step (R-96), which writes one question and answer for each slot, labelled as the model's.
+- The Day screens kept nothing because no route existed (UI request 31); D-01 to D-04 are that store.
+- The plan rule's due dates on his calendar: a paper with one free day after the paper before it cannot be prepared in that day, so it is due with the earlier one, and this chains. Three groups of papers must each be ready together.
+
+**Verified.** Tests: settle 7 and the files it touches 109 passed; topic map 8; course terms 89 in three files; builder B 43 new and 2,014 related passed, 1 skipped; builder C 21 new and 1,164 in its set. The exam plan takes 3.9 ms for 9 papers over 31 days. **Not verified:** nobody has read a drafted question or a model-written note; nothing was seen in the running app.
+
 ## 2026-11-30: studying without a review (wave EW15) on the real store
 
 **Question.** The owner will not review hundreds of questions before 8 Dec. Can a rule take the noise away and can his own notes supply practice questions for the subjects that have almost no papers?

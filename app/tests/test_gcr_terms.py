@@ -16,7 +16,16 @@ from test_gcr_routes import B, env, envelope, synced  # noqa: F401  (fixtures)
     ("Invented Lab", "ZZ1-ABC-IV 204", (4, "section")),
     ("Invented Maths", "Semester 4", (4, "section")),
     ("Invented Elective", "Sem-VI", (6, "section")),
-    ("26HU510", "", (None, None)),                                       # a course code that is not a term
+    ("26ZQ510", "", (5, "name")),                                        # a code's hundreds digit is the semester
+    ("ZQC_303", "IIIrd Sem", (3, "name")),
+    ("Invented Devices", "4sem", (4, "section")),
+    ("Invented Fabrication", "5 th", (5, "section")),
+    ("Invented Circuit_5th_ZQ_ABCD", "5th ZQ", (5, "name")),
+    ("Invented University Vth Semester ZQ", "", (5, "name")),
+    ("Invented Vehicles- V sem", "ZQ-1", (5, "name")),
+    ("ZQE", "2nd Year", (4, "section")),                                 # a year is taken as its later semester
+    ("B.tech. I yr ZQE", "ZQE", (2, "name")),
+    ("Invented Writing", "CSE & ZQE", (None, None)),
     ("Invented Club", "A", (None, None)),
     ("Invented Vision Course", "I think so", (None, None)),              # a lone I or V is a word, not a term
 ])

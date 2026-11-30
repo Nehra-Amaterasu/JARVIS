@@ -306,6 +306,17 @@ def test_a_note_with_a_forecast_word_or_a_strange_key_fails_the_call(env):
     assert run(env, max_calls=1)["failed"] == 1 and on_disk(env) == {}
 
 
+def test_a_word_in_his_notes_is_no_licence_for_the_model(env):
+    """The review of 30 Nov: his passages were part of the allowed words, so one line of notes beginning "Important:"
+    let the model write that word in the note and the answers."""
+    marked = NOTE.replace("The sampling theorem states", "Important: the sampling theorem states")
+    env.mp.setattr(RD, "notes_of", lambda subject: [{"file_id": "f1", "title": "Unit 1 notes", "text": marked}])
+    env.model.shape = lambda d: {**d, "note": d["note"] + "\nThis is the important step."}
+    j = run(env, max_calls=1)
+    assert "Important" in env.model.calls[0]["passages"]                 # the passage did reach the model
+    assert (j["failed"], j["written"]) == (1, 0) and on_disk(env) == {}
+
+
 def test_a_word_of_the_topic_itself_is_not_a_forecast():
     slots = [dict(s) for s in topic_notes.DEFAULT_SLOTS]
     data = {"note": good_note("expected value") + "\nThe expected value is the mean of X weighted by p(x).", "practice": []}
@@ -340,6 +351,9 @@ def test_a_flag_keeps_the_note_listed_and_his_own_words_clear_unchecked(env):
     assert patch(env, flag=None)["item"]["flag"] is None
     j = patch(env, note="Aliasing: frequencies above fs/2 fold back. Draw: folded spectrum.")
     assert j["item"]["unchecked"] is False and j["item"]["edited"] is True and j["item"]["label"] == topic_notes.EDITED
+    # his words check the note, not the model's practice answers under it (review, 30 Nov)
+    assert j["item"]["practice_unchecked"] is True and "still the model's and not checked" in j["reason"]
+    assert all(i["practice_unchecked"] is True for i in listed(env)["items"]) and "Every practice question" in listed(env)["reason"]
     assert on_disk(env)["1|aliasing"]["note"].startswith("Aliasing: frequencies")
     assert patch(env, 400, flag="right")["detail"] and patch(env, 400, note="  ")["detail"]
     assert patch(env, 400, colour="red")["detail"]

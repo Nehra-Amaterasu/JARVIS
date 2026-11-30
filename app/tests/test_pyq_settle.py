@@ -134,6 +134,33 @@ def test_undo_returns_what_the_rule_settled_and_leaves_what_he_touched(env):
     assert post(env, "settle/undo")["returned"] == 0
 
 
+def test_undo_leaves_a_question_he_edited_without_changing_its_status(env):
+    """The review of 30 Nov: "not touched" was judged by status_by alone, so marks he typed on a taken question, or a
+    topic he changed, went back to waiting with it."""
+    ids = seed(env)
+    post(env, apply=True)
+    assert env.c.patch(f"{P}/questions", json={"ids": [ids["nomarks"]], "set": {"marks": 7}}).status_code == 200
+    assert env.c.patch(f"{P}/questions", json={"ids": [ids["ok"]], "set": {"topic": "sampling theorem"}}).status_code == 200
+    q = by_id(env)
+    assert q[ids["nomarks"]]["settled"] == "" and q[ids["ok"]]["settled"] == ""          # a hand write takes it from the rule
+    env.st.update_questions([ids["bank"]], {"marks": 5}, "rule")                          # as a build older than that rule
+    assert by_id(env)[ids["bank"]]["settled"] == "taken"                                  # would have left it: marked by hand
+    j = post(env, "settle/undo")
+    q = by_id(env)
+    assert j["returned"] == 3                                                             # other, short, solitem
+    for k in ("nomarks", "ok", "bank"):
+        assert q[ids[k]]["status"] == "accepted", k
+    assert (q[ids["nomarks"]]["marks"], q[ids["ok"]]["topic"]) == (7, "sampling theorem")
+
+
+def test_a_question_set_aside_and_then_taken_by_him_drops_the_rule_s_reason(env):
+    ids = seed(env)
+    post(env, apply=True)
+    assert env.c.patch(f"{P}/questions", json={"ids": [ids["short"]], "set": {"status": "accepted"}}).status_code == 200
+    q = by_id(env)[ids["short"]]
+    assert (q["status"], q["status_by"], q["settled"], q["set_aside"]) == ("accepted", "hand", "", "")
+
+
 def test_a_question_set_aside_comes_back_when_the_rule_would_take_it(env):
     ids = seed(env)
     post(env, apply=True)

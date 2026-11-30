@@ -35,6 +35,9 @@ DEFAULT = {"units": 5, "total": 70,
                      {"marks": 7, "per_unit": 1, "choice": True}]}
 MAX_CANDIDATES = 3                     # a slot names at most three topics: more is a list to review, which he will not do
 DRAFT = "model-draft"
+# only a question printed on a paper, or split out of its solution sheet, is a paper setting a topic; a made variant
+# (origin "template") or any later kind is not (review, 30 Nov: accepted variants raised `counted` and the slot order)
+SET_ORIGINS = ("paper", "solution")
 _LOCK = threading.Lock()
 
 
@@ -115,7 +118,7 @@ def seen(papers: list[dict], questions: list[dict]) -> dict:
     _, rows = _set_questions(papers, questions)
     marks, totals, used = Counter(), Counter(), set()
     for q, paper in rows:
-        if q.get("origin") == DRAFT or role_of(paper) != "paper":
+        if q.get("origin", "paper") not in SET_ORIGINS or role_of(paper) != "paper":
             continue
         used.add(paper["id"])
         marks["none" if q.get("marks") is None else f"{q['marks']:g}"] += 1
@@ -157,6 +160,8 @@ def build(subject: dict, papers: list[dict], questions: list[dict], states: dict
         key = ww_generator.topic_key(q["unit"], q["topic"])
         if q.get("origin") == DRAFT:
             drafted[key] += 1
+            continue
+        if q.get("origin", "paper") not in SET_ORIGINS:
             continue
         real[key] += 1
         set_papers.add(paper["id"])
@@ -210,7 +215,9 @@ def sentence(m: dict) -> str:
         return "This subject has no unit list yet; type its units and topics in Setup."
     slots = ", then a ".join(str(s["marks"]) for s in sorted(m["pattern"]["slots"], key=lambda s: -s["marks"]))
     if t["counted"]:
-        text = (f"Unit by unit, topics in the order {t['papers']} paper{'' if t['papers'] == 1 else 's'} on file set them: as a "
+        # `papers` counts question banks too: a bank's question is one his teacher set, with no marks beside it
+        text = (f"Unit by unit, topics in the order {t['papers']} paper{'' if t['papers'] == 1 else 's'} and question "
+                f"bank{'' if t['papers'] == 1 else 's'} on file set them: as a "
                 f"{slots}. {t['counted']} of {t['topics']} topics were set by a paper on file; the rest follow in syllabus order.")
     else:
         text = f"No paper on file set a topic of this subject yet, so its {t['topics']} topics stand in syllabus order."

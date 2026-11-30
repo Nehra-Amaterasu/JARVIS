@@ -532,6 +532,10 @@ class Store:
         if by == "hand" and new.get("unchecked") is True and (
                 changes.get("status") == "accepted" or "text" in changes or "marks" in changes):
             new["unchecked"] = False
+        # anything he sets himself takes a question out of the settle rule's hands (review, 30 Nov: R-93 judged "not
+        # touched" by status_by alone, so marks he typed on a taken question went back to waiting with it)
+        if by == "hand" and changes and new.get("settled"):
+            new["settled"], new["set_aside"] = "", ""
         if by == "hand" and ("unit" in changes or "topic" in changes) and "tag_source" not in changes:
             new["tag_source"] = "hand"
         if "level" in changes:

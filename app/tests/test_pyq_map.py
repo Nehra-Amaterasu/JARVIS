@@ -108,6 +108,17 @@ def test_the_order_in_a_unit_is_counted_from_the_papers_on_file(env):
     assert j["exam"]["date"] == "2031-03-20" and isinstance(j["exam"]["days_left"], int)
 
 
+def test_a_made_variant_is_not_a_paper_that_set_a_topic(env):
+    """The review of 30 Nov: an accepted variant (origin "template") raised `counted`, `papers` and the slot order."""
+    ids = seed(env)
+    before = get(env, "map", subject="signals")
+    v = add_q(env.st, ids["p1"], ASK.format("a made variant of a filter"), marks=7, unit=2, topic="low pass filter", origin="template")
+    env.st.update_questions([v], {"status": "accepted"}, "hand")
+    after = get(env, "map", subject="signals")
+    assert after["totals"] == before["totals"] and after["units"] == before["units"]
+    assert get(env, "pattern", subject="signals")["seen"]["marks"] == {"7": 2, "10": 1, "2": 1, "4": 1}
+
+
 def test_his_word_for_a_topic_is_read_from_the_plan_and_old_words_still_read(env):
     seed(env)
     env.plan.state = {"exam_prep": {"signals": {"topics": {"1|aliasing": {"state": "learned", "date": "2031-01-02"},

@@ -161,6 +161,25 @@ def test_a_question_set_aside_and_then_taken_by_him_drops_the_rule_s_reason(env)
     assert (q["status"], q["status_by"], q["settled"], q["set_aside"]) == ("accepted", "hand", "", "")
 
 
+def test_after_the_tagger_what_still_has_no_topic_is_settled_too(env):
+    """1 Dec, his store: 118 still waited, the model placed 1; 47 knew their unit. A unit alone keeps a question as one
+    of that unit; neither unit nor topic sets it aside. Until then (the default) they wait and are nobody's to review."""
+    ids = seed(env)
+    p1 = ids["papers"]["p1"]
+    unit_only = add_q(env.st, p1, LONG + " Eighth.", unit=2)
+    unit_no_marks = add_q(env.st, p1, LONG + " Ninth.", marks=None, unit=2)
+    first = post(env, apply=True)                  # the one that lacks its marks too is taken here: marks are asked first
+    assert first["waits"] == {"no unit and topic": 2} and by_id(env)[unit_no_marks]["marks_source"] == NOT_READ
+    j = post(env, apply=True, untagged="settle")
+    q = by_id(env)
+    assert (j["taken"], j["unit_only"], j["marks_not_read"], j["aside"], j["waits"]) == (1, 1, 0, {"no unit and topic": 1}, {})
+    assert (q[unit_only]["status"], q[unit_only]["settled"], q[unit_only]["topic"]) == ("accepted", "taken", "")
+    assert (q[ids["untagged"]]["status"], q[ids["untagged"]]["set_aside"]) == ("rejected", "no unit and topic")
+    assert "1 with a unit and no topic, kept as questions of the unit" in j["reason"] and "Nothing waits for you." in j["reason"]
+    assert env.c.post(f"{B}/settle", json={"untagged": "all"}).status_code == 400
+    assert post(env, "settle/undo")["returned"] == 9                 # the six of the first run and these three
+
+
 def test_a_question_set_aside_comes_back_when_the_rule_would_take_it(env):
     ids = seed(env)
     post(env, apply=True)

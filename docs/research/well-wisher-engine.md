@@ -29,7 +29,22 @@ The running research file of the engine lane (the Python side of Well Wisher). N
 - The Day screens kept nothing because no route existed (UI request 31); D-01 to D-04 are that store.
 - The plan rule's due dates on his calendar: a paper with one free day after the paper before it cannot be prepared in that day, so it is due with the earlier one, and this chains. Three groups of papers must each be ready together.
 
-**Verified.** Tests: settle 7 and the files it touches 109 passed; topic map 8; course terms 89 in three files; builder B 43 new and 2,014 related passed, 1 skipped; builder C 21 new and 1,164 in its set. The exam plan takes 3.9 ms for 9 papers over 31 days. **Not verified:** nobody has read a drafted question or a model-written note; nothing was seen in the running app.
+**The night's runs on the real store (30 Nov 23:40 to 1 Dec 00:20; a backup before each).**
+
+| Step | Result |
+|---|---|
+| Two Classroom courses found synced but never mapped to a subject (one of them switched off) | mapped by hand rule, as G-07 does: 40 and 6 files |
+| Drafts for those two subjects (Haiku) | 78 questions from 40 topics (12 calls failed, 1 topic with no passage) and 27 from 16 topics (7 failed, 4 with no passage) |
+| Settle (R-92) | 79 taken as marks not read, 200 set aside; waiting 310 to 119 |
+| Tagging the 119 with the model | 161 asked across four subjects, 1 placed; the rest fit no topic of the syllabus |
+| Settle with `untagged: "settle"` | 47 taken as unit-level questions, 71 set aside; waiting 0, accepted 928 |
+| Topics ready for a sheet | 176 to 213 |
+| XP (X-01, app closed, copy of the key store kept) | 640 to 0 |
+| Exam plan started (E-03) | 23 study blocks for 7 days |
+
+19 of 56 drafting calls failed in this run against 6 of 119 in the afternoon; the cause was not looked into. The first split of the plan rule gave one subject with 40 unstarted topics under 9 hours while an "easy" paper got 16; the second pass (his difficulty and priority as factors, turns for papers within a factor of 2) gives every paper due within 16 days a block at least every third day.
+
+**Verified.** The full suite after the review fixes: 3,372 passed, 16 skipped; main 4aa886a. Tests: settle 7 and the files it touches 109 passed; topic map 8; course terms 89 in three files; builder B 43 new and 2,014 related passed, 1 skipped; builder C 21 new and 1,164 in its set. The exam plan takes 3.9 ms for 9 papers over 31 days. **Not verified:** nobody has read a drafted question or a model-written note; nothing was seen in the running app.
 
 ## 2026-11-30: studying without a review (wave EW15) on the real store
 

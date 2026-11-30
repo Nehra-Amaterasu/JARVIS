@@ -48,6 +48,8 @@ waiting question R-70 would take is accepted; one that lacks only its marks is a
 one that lacks a unit and topic or a subject waits for the step that gives one (`waits`), not for him; anything else
 is set aside (status rejected by "rule", `settled: "aside"`, `set_aside` the reason in R-06's words). A model draft is
 not touched. With no subject every subject is settled; apply false writes nothing. Both are 409 while a run goes.
+`untagged: "settle"` (the default is "wait") is for after the tagging step: a waiting question that knows its unit and
+no topic is taken as a question of that unit (`unit_only` counts them), and one that knows neither is set aside.
 """
 from __future__ import annotations
 
@@ -401,12 +403,12 @@ def register(app: FastAPI, svc, bus) -> None:
     @app.post("/api/mission/pyq/prep/settle")
     async def prep_settle(body: dict = Body(default={})):
         def work():
-            b = _keys(body or {}, {"subject", "apply"})
+            b = _keys(body or {}, {"subject", "apply", "untagged"})
             sid, apply = settle_subject(b), _flag(b, "apply")
             if apply:
                 not_while_running()
             before = counts()
-            r = settle.settle(_store(), sid, apply)
+            r = settle.settle(_store(), sid, apply, b.get("untagged", "wait"))
             after = counts() if apply else before
             return api.ok("live", settle.sentence(r), SOURCE_SETTLE, **r, counts=after, before=before)
         return await run_in_threadpool(api.guard, work)

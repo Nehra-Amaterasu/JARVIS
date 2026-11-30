@@ -25,7 +25,7 @@ from collections import Counter
 from typing import Optional
 
 from .prep import why_not_trusted
-from .roles import is_shelved
+from .roles import is_shelved, role_of
 from .store import NOT_PRINTED, NOT_READ, Store
 
 NO_MARKS = "no marks"
@@ -33,9 +33,14 @@ WAITS = ("no unit and topic", "no subject")       # another step's work, never h
 ORIGINS = ("paper", "solution")                   # a model's draft or a made variant has a desk and a switch of its own
 
 
-def _plan(store: Store, sid: Optional[str]) -> dict:
+UNTAGGED = ("wait", "settle")
+NO_TOPIC = "no unit and topic"
+
+
+def _plan(store: Store, sid: Optional[str], untagged: str = "wait") -> dict:
     papers = {p["id"]: p for p in store.list_papers(sid) if not is_shelved(p)}
     take, unprinted, unread, back, waits, aside = [], [], [], 0, Counter(), {}
+    unit_only = 0
     for q in store.list_questions():
         paper = papers.get(q.get("paper_id"))
         if paper is None or q.get("origin", "paper") not in ORIGINS:
@@ -44,6 +49,15 @@ def _plan(store: Store, sid: Optional[str]) -> dict:
         if q.get("status") != "pending" and not was_aside:
             continue
         why = why_not_trusted({**q, "status": "pending"}, paper)
+        # after the tagging step has had its turn (untagged "settle"): on his store 118 questions still waited on
+        # 1 Dec, the model placed 1 of them, and 47 knew their unit (40 of one unit's question bank). A question that
+        # knows its unit is taken as a question of that unit, its topic left empty; one that knows neither is set aside
+        if why == NO_TOPIC and untagged == "settle" and not was_aside:
+            if q.get("unit") is None:
+                aside.setdefault(NO_TOPIC, []).append(q["id"])
+                continue
+            unit_only += 1
+            why = NO_MARKS if q.get("marks") is None and role_of(paper) != "question_bank" else ""
         if why in ("", NO_MARKS):
             back += was_aside
             if q.get("marks") is not None:
@@ -56,13 +70,17 @@ def _plan(store: Store, sid: Optional[str]) -> dict:
             waits[why] += 1
         else:
             aside.setdefault(why, []).append(q["id"])
-    return {"take": take, "unprinted": unprinted, "unread": unread, "back": back, "waits": dict(waits), "aside": aside}
+    return {"take": take, "unprinted": unprinted, "unread": unread, "back": back, "waits": dict(waits), "aside": aside,
+            "unit_only": unit_only}
 
 
-def settle(store: Store, sid: Optional[str] = None, apply: bool = False) -> dict:
-    """R-92. With apply false it answers what it would do and writes nothing."""
+def settle(store: Store, sid: Optional[str] = None, apply: bool = False, untagged: str = "wait") -> dict:
+    """R-92. With apply false it answers what it would do and writes nothing. `untagged` "settle" also settles what
+    still has no topic (after the tagging step ran): a unit alone is enough to take it, neither sets it aside."""
+    if untagged not in UNTAGGED:
+        raise ValueError("untagged is wait or settle.")
     with store._lock:
-        p = _plan(store, sid)
+        p = _plan(store, sid, untagged)
         if apply:
             taken = {"status": "accepted", "accepted_by": "rule", "settled": "taken", "set_aside": ""}
             if p["take"]:
@@ -74,7 +92,7 @@ def settle(store: Store, sid: Optional[str] = None, apply: bool = False) -> dict
             for why, ids in p["aside"].items():
                 store.update_questions(ids, {"status": "rejected", "settled": "aside", "set_aside": why}, "rule")
     return {"taken": len(p["take"]) + len(p["unprinted"]) + len(p["unread"]), "marks_not_read": len(p["unread"]),
-            "marks_not_printed": len(p["unprinted"]), "brought_back": p["back"],
+            "marks_not_printed": len(p["unprinted"]), "brought_back": p["back"], "unit_only": p["unit_only"],
             "aside": {why: len(ids) for why, ids in p["aside"].items()}, "waits": p["waits"], "applied": bool(apply)}
 
 
@@ -112,6 +130,8 @@ def sentence(r: dict) -> str:
         notes.append(f"{r['marks_not_printed']} with marks not printed")
     if r.get("brought_back"):
         notes.append(f"{r['brought_back']} brought back from set aside")
+    if r.get("unit_only"):
+        notes.append(f"{r['unit_only']} with a unit and no topic, kept as questions of the unit")
     if notes:
         parts[0] += " (" + ", ".join(notes) + ")"
     if n_aside:

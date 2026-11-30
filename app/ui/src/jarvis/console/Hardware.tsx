@@ -4,7 +4,7 @@
 // link card, the firmware, the relay pin map. FIRMWARE NEVER OFFERS A FLASH WHILE THE APP HOLDS THE PORT (model.flashGate):
 // then the folder shows why and a Compile key and the job; the classic firmware card, which carries the flash keys, is only
 // mounted when the port is free. The Wi-Fi link card and the firmware card are the classic ones, unchanged.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Hammer } from 'lucide-react'
 import { post } from '../../lib/api'
 import { sizeLine, type BoardView } from '../../lib/board'
@@ -14,16 +14,18 @@ import { useStore } from '../../lib/store'
 import { Esp32LinkCard } from '../../components/Esp32LinkCard'
 import { FirmwareCard } from '../../components/FirmwareCard'
 import { Rack, RackRow, type RackState } from '../../shared/data/specimen'
-import { Chip } from '../../shared/kit/v3'
+import { Chip, Key, LockedKey } from '../../shared/kit/v3'
 import { Lamp, LampGlyph, type LampReading } from '../../shared/lamp'
-import { Zones, lookV3Enabled } from '../../shell/v3'
+import { Zones, lookV3Enabled, useScrollEdges } from '../../shell/v3'
 import { PinMap } from '../room/pins/PinMap'
 import { boardJobSpec, boardRows, flashGate, portRows, waiting } from './model'
 import { ConsoleKey, ConsoleRow, ConsoleTabs, JobRow, PartHead, LampLine } from './parts'
+import { EmptyLine, ReportList, SubHead, SwitchList, type SwitchLocal } from './rows'
 import { useHardwareLive } from './useConsole'
 import './console.css'
 import './views.css'
 import './console-v3.css'
+import './console-rows.css'
 
 export type HwTab = 'link' | 'firmware' | 'wiring'
 
@@ -34,7 +36,9 @@ export interface HardwareViewProps {
   /** Epoch ms; the report time of a relay row is the moment this view of it arrived. */
   now?: number
   onCompile?: () => void
-  onRelay?: (id: string, on: boolean) => void
+  /** Send a relay command. A promise makes the v3 row show "Sending" until it settles; it resolves to the engine's refusal as a
+   *  sentence, or to nothing when the command was taken. */
+  onRelay?: (id: string, on: boolean) => void | Promise<string | void>
   onReload?: () => void
   /** The port scan (POST /api/boards/scan): the key of the classic USB boards card. */
   onScan?: () => void
@@ -62,6 +66,13 @@ export function HardwareView({ board, ports, limbs, now = Date.now(), onCompile,
   const link = rows[0].reading
   const tabs = [{ id: 'link', label: 'Wi-Fi link' }, { id: 'firmware', label: 'Firmware' }, { id: 'wiring', label: 'Pins' }]
   const running = board?.job?.state === 'running'
+  // the v3 rows' own state: a press in flight, then its answer, until the next relay list shows what the board said
+  const [local, setLocal] = useState<Record<string, SwitchLocal & { answered?: boolean }>>({})
+  useEffect(() => {
+    setLocal((l) => (Object.values(l).some((x) => x.answered) ? Object.fromEntries(Object.entries(l).filter(([, x]) => !x.answered)) : l))
+  }, [limbs])
+  const pane = useRef<HTMLDivElement>(null)
+  useScrollEdges(pane)
 
   const boardBody = (
     <>
@@ -131,13 +142,83 @@ export function HardwareView({ board, ports, limbs, now = Date.now(), onCompile,
 
   if (lookV3Enabled()) {
     const relaysReading: LampReading = limbs === null ? { state: 'waiting', since: null, reason: 'the relay list has not answered' } : { state: simulated ? 'simulated' : 'live', since: null, reason: 'the list the app holds' }
+    // one press: the opposite of the commanded state, to the same callback the rocker used. While the engine has not answered the row
+    // says so; after the answer it waits for the next relay list (the 120 ms reload or the 3 s poll), so it never shows the old state
+    const press = (d: LimbsView['devices'][number]) => {
+      if (!onRelay || local[d.id]?.pending) return
+      const to = !d.state.on
+      const r = onRelay(d.id, to)
+      if (!r || typeof (r as Promise<unknown>).then !== 'function') return
+      setLocal((l) => ({ ...l, [d.id]: { pending: true, to } }))
+      ;(r as Promise<string | void>).then(
+        (refusal) => setLocal((l) => ({ ...l, [d.id]: refusal ? { refusal } : { pending: true, to, answered: true } })),
+        (e: unknown) => setLocal((l) => ({ ...l, [d.id]: { refusal: (e as Error)?.message || 'the engine did not answer' } })),
+      )
+    }
+    const stamp = simulated && <p className="cnr-stamp" role="note"><LampGlyph state="simulated" size={12} /> Fixture, simulated: every value here is invented</p>
+    const fwRows = rows.slice(1, 2)
     return (
-      <div className="jx jx3 jx-hw" data-view="hardware" data-simulated={simulated ? 'true' : undefined}>
+      <div className="jx jx3 jx-hw cnr" data-view="hardware" data-simulated={simulated ? 'true' : undefined}>
         <Zones
-          ratio={[1.3, 1.1, 1.3]}
-          first={{ job: 'REPORT', chip: <Chip state={link.state} reason={link.reason} />, children: <div className="jx3-card">{boardBody}</div> }}
-          second={{ job: 'SWITCH', chip: <Chip state={relaysReading.state} reason={relaysReading.reason} />, peek: { name: 'Relays', lamp: relaysReading.state, note: relaysReading.reason }, children: <div className="jx3-card">{rackBody}</div> }}
-          third={{ job: 'SETTINGS', peek: { name: 'Settings', lamp: 'live', note: tabs.find((t) => t.id === tab)?.label }, children: <div className="jx3-folder">{folderBody}</div> }}
+          ratio={[1.2, 1.25, 1.3]}
+          first={{
+            job: 'REPORT', chip: <Chip state={link.state} reason={link.reason} />,
+            children: (
+              <div className="cnr-flow">
+                {stamp}
+                <SubHead title="Board" />
+                <ReportList rows={rows} label="Board report" />
+                <SubHead title="USB ports" right={onScan ? <Key className="cnr-key" busy={scanning} onClick={onScan}>{scanning ? 'Scanning' : 'Scan'}</Key> : undefined} />
+                {ports === null ? <EmptyLine reading={waiting('the port scan has not answered')} />
+                  : usb.length === 0 ? <EmptyLine reading={waiting('no USB serial device found')} />
+                    : <ReportList rows={usb} label="USB ports" />}
+              </div>
+            ),
+          }}
+          second={{
+            job: 'SWITCH', chip: <Chip state={relaysReading.state} reason={relaysReading.reason} />, peek: { name: 'Relays', lamp: relaysReading.state, note: relaysReading.reason },
+            children: (
+              <div className="cnr-flow">
+                <SubHead title="Relays" right={devices.length ? <span className="cnr-meta">{`${devices.length} relay${devices.length === 1 ? '' : 's'}`}</span> : undefined} />
+                {limbs === null ? <EmptyLine reading={waiting('the relay list has not answered')} />
+                  : devices.length === 0 ? <EmptyLine reading={waiting('no relay is configured')} />
+                    : <SwitchList devices={devices} local={local} onPress={press} />}
+                {!!limbs?.problems?.length && <p className="cnr-refusal" role="status"><LampGlyph state="fault" size={14} /><span>{limbs.problems.join(' · ')}</span></p>}
+                <p className="cnr-note">A press sends the command; the line under the name says what the board reported. Mains 230 V: the same switch as Room.</p>
+              </div>
+            ),
+          }}
+          third={{
+            job: 'SETTINGS', peek: { name: 'Settings', lamp: 'live', note: tabs.find((t) => t.id === tab)?.label },
+            children: (
+              <div className="cnr-folder">
+                <ConsoleTabs tabs={tabs} value={tab} onChange={(id) => setTab(id as HwTab)} label="Board settings" className="cnr-tabs" />
+                <div className="jx-folder-body cnr-pane" ref={pane} role="tabpanel" aria-label={`${tab} panel`} data-tab={tab}>
+                  {tab === 'link' && (panels.link ?? <EmptyLine reading={waiting('the Wi-Fi link card draws here in the app')} />)}
+                  {tab === 'firmware' && (
+                    <div className="jx-fw">
+                      {gate.allowed ? (
+                        panels.firmware ?? <EmptyLine reading={waiting('the firmware card draws here in the app')} />
+                      ) : (
+                        <>
+                          <p className="jx-gate" role="status" data-flash="closed"><LampGlyph state="waiting" size={14} /> <span><b>Flash is closed.</b> {gate.reason}.</span></p>
+                          <ReportList rows={fwRows} label="Firmware" />
+                          {board?.build && <p className="cnr-note">last build {board.build.version ?? 'unversioned'}, {sizeLine(board.build)}</p>}
+                          {job && <ul className="jx-jobs" aria-label="Board job"><JobRow {...job} /></ul>}
+                          <div className="cnr-keys">
+                            {board && !board.tools.arduino_cli
+                              ? <LockedKey reason="arduino-cli was not found">Compile</LockedKey>
+                              : <Key className="cnr-key" busy={running} onClick={() => onCompile?.()}><Hammer size={16} aria-hidden="true" />{running ? 'Compiling' : 'Compile'}</Key>}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {tab === 'wiring' && <div className="jx-wiring"><PinMap v={limbs} onTested={onReload} defaultOpen /></div>}
+                </div>
+              </div>
+            ),
+          }}
         />
       </div>
     )
@@ -176,13 +257,22 @@ export default function Hardware() {
     setScanning(true)
     try { await post('/api/boards/scan'); live.reloadPorts() } catch (e) { toast((e as Error).message, 'fault') } finally { setScanning(false) }
   }
-  const relay = async (id: string, on: boolean) => {
+  // the same request as before (POST /api/limbs/{id}, {action}); the v3 row also prints the refusal it resolves to
+  const relay = async (id: string, on: boolean): Promise<string | void> => {
     try {
       const r = await post<{ delivered?: Record<string, boolean> }>(`/api/limbs/${encodeURIComponent(id)}`, { action: on ? 'on' : 'off' })
       const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([d]) => d)
-      if (failed.length) toast(`Saved, but the relay board did not confirm: ${failed.join(', ')}.`, 'fault')
       window.setTimeout(live.reloadLimbs, 120)
-    } catch (e) { toast((e as Error).message, 'fault') }
+      if (failed.length) {
+        const said = `Saved, but the relay board did not confirm: ${failed.join(', ')}.`
+        toast(said, 'fault')
+        return said
+      }
+    } catch (e) {
+      const said = (e as Error).message || 'the engine did not answer'
+      toast(said, 'fault')
+      return said
+    }
   }
-  return <HardwareView board={live.board} ports={live.ports} limbs={live.limbs} now={live.now} onCompile={() => void compile()} onRelay={(id, on) => void relay(id, on)} onReload={live.reloadLimbs} onScan={() => void scan()} scanning={scanning} panels={panels} />
+  return <HardwareView board={live.board} ports={live.ports} limbs={live.limbs} now={live.now} onCompile={() => void compile()} onRelay={relay} onReload={live.reloadLimbs} onScan={() => void scan()} scanning={scanning} panels={panels} />
 }

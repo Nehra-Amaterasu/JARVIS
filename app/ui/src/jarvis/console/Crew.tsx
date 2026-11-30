@@ -18,9 +18,11 @@ import { JARVIS_PLANNED } from '../planned'
 import { ConsoleKey, PartHead, RoutePlates, LampLine } from './parts'
 import { useCrewLive } from './useConsole'
 import { fault, live, routePlates, waiting } from './model'
+import { EmptyLine, RouteList, SaidList, StaffList } from './rows'
 import './console.css'
 import './views.css'
 import './console-v3.css'
+import './console-rows.css'
 
 const MAX_AGENTS = 8
 
@@ -108,13 +110,30 @@ export function CrewView({ load, feed, now, registry = JARVIS_PLANNED, onRun, on
   )
 
   if (lookV3Enabled()) {
+    // the tray scrolls its own body, so every member is listed (the classic box had room for eight)
+    const stamp = simulated && <p className="cnr-stamp" role="note"><LampGlyph state="simulated" size={12} /> Fixture, simulated: every value here is invented</p>
     return (
-      <div className="jx jx3 jx-crew" data-view="crew" data-simulated={simulated ? 'true' : undefined}>
+      <div className="jx jx3 jx-crew cnr" data-view="crew" data-simulated={simulated ? 'true' : undefined}>
         <Zones
-          ratio={[1.5, 1.15, 1.1]}
-          first={{ job: 'STAFF', chip: <Chip state={status.state} reason={status.reason} />, children: <div className="jx3-card">{rosterBody}</div> }}
-          second={{ job: 'SAID', chip: <Chip state={feed.length ? (simulated ? 'simulated' : 'live') : 'waiting'} reason={feed.length ? 'what the staff reported' : 'nothing said yet'} />, peek: { name: 'Said', lamp: feed.length ? 'live' : 'waiting', note: feed.length ? undefined : 'nothing said yet' }, children: <div className="jx3-card">{feedBody}</div> }}
-          third={{ job: 'ROUTE', chip: <Chip>{`${built} of ${plates.length} built`}</Chip>, peek: { name: 'Route', lamp: 'planned', note: `${built} of ${plates.length} built` }, children: <div className="jx3-card jx3-route">{routeBody}</div> }}
+          ratio={[1.5, 1.1, 1.15]}
+          first={{
+            job: 'STAFF', chip: <Chip state={status.state} reason={status.reason} />,
+            children: (
+              <div className="cnr-flow">
+                {stamp}
+                {agents.length === 0 ? <EmptyLine reading={status} /> : <StaffList agents={agents} now={now} reading={agentReading} onRun={onRun} />}
+              </div>
+            ),
+          }}
+          second={{
+            job: 'SAID', chip: <Chip state={feed.length ? (simulated ? 'simulated' : 'live') : 'waiting'} reason={feed.length ? 'what the staff reported' : 'nothing said yet'} />,
+            peek: { name: 'Said', lamp: feed.length ? 'live' : 'waiting', note: feed.length ? undefined : 'nothing said yet' },
+            children: <div className="cnr-flow">{feed.length === 0 ? <EmptyLine reading={waiting('nothing said yet')} /> : <SaidList feed={feed} />}</div>,
+          }}
+          third={{
+            job: 'ROUTE', chip: <Chip>{`${built} of ${plates.length} built`}</Chip>, peek: { name: 'Route', lamp: 'planned', note: `${built} of ${plates.length} built` },
+            children: <div className="cnr-flow"><RouteList registry={registry} onOpen={onOpenPlate} /></div>,
+          }}
         />
       </div>
     )

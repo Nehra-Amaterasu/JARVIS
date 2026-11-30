@@ -5,7 +5,7 @@
     POST   /api/mission/gcr/disconnect                 G-03 revokes and forgets the sign-in; files already on disk stay
     POST   /api/mission/gcr/sync                       G-04 {courses?} starts the sync job; 409 when busy, 400 when not connected
     GET    /api/mission/gcr/sync                       G-05 the job: status (idle, running, done, failed, stopped), text, counts, fault_lines
-    GET    /api/mission/gcr/courses                    G-06 the courses read, with file, note and paper counts
+    GET    /api/mission/gcr/courses?order=             G-06 the courses read, with file, note and paper counts; this term's first, then the higher term (order=name: by name)
     PATCH  /api/mission/gcr/courses/{cid}              G-07 {subject?, include?}: the subject by hand, and whether a sync reads the course
     GET    /api/mission/gcr/files?course=&kind=&q=     G-08 the files, newest first
     PATCH  /api/mission/gcr/files/{fid}                G-09 {kind}: notes, paper or other, by hand
@@ -445,8 +445,33 @@ def _file_item(store: sync_mod.GcrStore, rec: dict) -> dict:
             "stale": bool(rec.get("stale")), "also_in": list(rec.get("also_in") or [])}
 
 
+# The term a course belongs to, read from its own words (wave EW16 S5). On 30 Nov he asked for this term's courses on
+# top and the rest term by term, newest first; Classroom keeps no term, and his 32 courses say it in four ways:
+# "5th Semester", "Sec A 3rd sem", a code such as "5EC1", and a Roman numeral after a hyphen in the section.
+_TERM_WORD = re.compile(r"\b([1-8])\s*(?:st|nd|rd|th)\s*sem|\bsem(?:ester)?\s*[-:]?\s*([1-8])\b", re.I)
+_TERM_CODE = re.compile(r"\b([1-8])[A-Z]{2,3}\d?\b")
+_TERM_ROMAN = re.compile(r"(?:-|\bsem(?:ester)?\s*)(VIII|VII|VI|IV|V|III|II|I)\b")
+_ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8}
+
+
+def term_of(name: str, section: str) -> dict:
+    """{n, source}: the semester number and which field said it ("name" or "section"); n null when neither says one."""
+    for source, text in (("name", str(name or "")), ("section", str(section or ""))):
+        m = _TERM_WORD.search(text)
+        if m:
+            return {"n": int(m.group(1) or m.group(2)), "source": source}
+        m = _TERM_CODE.search(text)
+        if m:
+            return {"n": int(m.group(1)), "source": source}
+        m = _TERM_ROMAN.search(text)
+        if m:
+            return {"n": _ROMAN[m.group(1)], "source": source}
+    return {"n": None, "source": None}
+
+
 def _course_item(cid: str, c: dict, files: list[dict]) -> dict:
     return {"id": cid, "name": c.get("name", ""), "section": c.get("section", ""), "state": c.get("state", ""),
+            "term": term_of(c.get("name", ""), c.get("section", "")),
             "subject": c.get("subject", ""), "subject_source": c.get("subject_source", "none"), "include": c.get("include", True),
             "files": len(files), "notes": sum(1 for r in files if r.get("note")), "papers": sum(1 for r in files if r.get("kind") == "paper"),
             "read_at": c.get("read_at", ""), "link": c.get("link", "")}
@@ -707,17 +732,40 @@ def register(app: FastAPI, svc, bus) -> None:
 
     # ------------------------------------------------------------------ G-06, G-07
     @app.get("/api/mission/gcr/courses")
-    def courses():
+    def courses(order: Optional[str] = Query(None)):
         if _off():
             return api.items([], "planned", OFF_REASON, SOURCE)
 
+        def ahead() -> Optional[set]:
+            """The subjects with a paper still ahead, from the plan store; None when the plan cannot say."""
+            try:
+                subs = (svc.plan.academics() or {}).get("subjects") or []
+            except Exception:
+                return None
+            today = datetime.now().date().isoformat()
+            return {str(s.get("id") or "").lower() for s in subs if str(s.get("exam_date") or "")[:10] >= today}
+
         def work():
+            if order not in (None, "", "name"):
+                raise ValueError("order is name, or left out.")
             m = _store().manifest()
             rows = [_course_item(cid, c, [r for r in m["files"].values() if r.get("course") == cid]) for cid, c in m["courses"].items()]
-            rows.sort(key=lambda r: r["name"].lower())
+            now = ahead()
+            for r in rows:
+                sub = str(r["subject"] or "").lower()
+                # this term's course: it is mapped to a subject, counted in, and that subject has a paper ahead (a backlog
+                # paper too: he sits it this term). When the plan cannot say, a mapped and counted course is taken as current
+                r["current"] = bool(sub) and r["include"] is not False and (now is None or sub in now)
+            if order == "name":
+                rows.sort(key=lambda r: r["name"].lower())
+            else:
+                rows.sort(key=lambda r: (not r["current"], -(r["term"]["n"] or 0), r["name"].lower()))
             if not rows:
                 return api.items([], "waiting", "No course has been read yet. Connect, then sync.", SOURCE)
-            return api.items(rows, "live", f"{_plural(len(rows), 'course', 'courses')} read.", SOURCE)
+            n_now = sum(1 for r in rows if r["current"])
+            return api.items(rows, "live", f"{_plural(len(rows), 'course', 'courses')} read; {n_now} of this term first, "
+                             "then term by term, the newest first." if order != "name" else f"{_plural(len(rows), 'course', 'courses')} read.",
+                             SOURCE)
         return guarded_items(work)
 
     @app.patch("/api/mission/gcr/courses/{cid}")

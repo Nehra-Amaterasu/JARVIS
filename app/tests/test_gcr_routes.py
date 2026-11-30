@@ -250,7 +250,7 @@ def test_a_full_sync_then_courses_files_filters_note_and_original(synced):
     envelope(cs)
     by = {x["id"]: x for x in cs["items"]}
     assert cs["count"] == 2 and set(by["1001"]) == {"id", "name", "section", "state", "subject", "subject_source", "include", "files", "notes",
-                                                    "papers", "read_at", "link"}
+                                                    "papers", "read_at", "link", "term", "current"}   # the last two: wave EW16 S5
     assert (by["1001"]["subject"], by["1001"]["subject_source"], by["1001"]["include"]) == ("signals-systems", "rule", True)
     assert by["1001"]["files"] == 6 and by["1001"]["papers"] == 1 and by["1002"]["files"] == 0
 

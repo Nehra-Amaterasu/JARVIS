@@ -141,11 +141,48 @@ def test_day_defaults_and_bad_rows_are_dropped():
     n = ww_engines.normalize_inputs({})
     assert n["day"] == {"wake": "10:00", "sleep": "01:00", "sprint_minutes": 25, "fixed": []}
     n = ww_engines.normalize_inputs({"day": {"wake": "9", "sprint_minutes": 500, "fixed": [
-        {"date": "2026-12-01", "start": "12:00", "end": "11:00", "text": "x"},
+        {"date": "2026-12-01", "start": "25:00", "end": "11:00", "text": "x"},
         {"date": "2026-12-01", "start": "12:00", "end": "13:00", "text": "ok", "kind": "weird"}]}})
     assert n["day"]["wake"] == "10:00" and n["day"]["sprint_minutes"] == 60
     assert n["day"]["fixed"] == [{"date": "2026-12-01", "start": "12:00", "end": "13:00", "text": "ok", "kind": "other"}]
     assert any("fixed row" in w for w in n["warnings"])
+
+
+def test_a_fixed_row_across_midnight_is_kept_as_two_and_said_so():
+    n = ww_engines.normalize_inputs({"day": {"fixed": [
+        {"date": "2026-12-01", "start": "22:00", "end": "01:30", "text": "Night shift", "kind": "other"}]}})
+    assert [(f["date"], f["start"], f["end"]) for f in n["day"]["fixed"]] == [
+        ("2026-12-01", "22:00", "23:59"), ("2026-12-02", "00:00", "01:30")]
+    assert any("ends after midnight" in w for w in n["warnings"])
+
+
+def test_his_settings_weigh_in_and_the_why_says_so():
+    sheet = copy.deepcopy(SHEET)
+    sheet[3]["difficulty"], sheet[4]["difficulty"] = "easy", "hard"       # equal papers, both due on the 14th
+    r = run(sheet)
+    got = {p["id"]: p["planned_minutes"] for p in r["papers"]}
+    assert got["p3"] < got["p4"]
+    assert {p["id"]: p["settings_factor"] for p in r["papers"]}["p3"] == 0.6
+    assert any("difficulty easy" in d["why"] and "Your settings" in d["why"] for d in r["days"])
+    sheet[5]["priority"] = "high"
+    n = ww_engines.normalize_inputs({"exams": sheet})["exams"]
+    assert n[5]["priority"] == "high" and n[0]["priority"] == "normal"
+    assert ww_engines.normalize_inputs({"exams": [{**SHEET[0], "difficulty": "medium"}]})["exams"][0]["difficulty"] == "normal"
+
+
+def test_turns_no_paper_due_within_16_days_waits_over_2_days_in_the_first_8():
+    r = run()
+    due = {p["id"]: p["due"] for p in r["papers"]}
+    near = [pid for pid, d in due.items() if d <= "2026-12-16"]
+    assert len(near) >= 4
+    first8 = [f"2026-11-30"] + [f"2026-12-0{i}" for i in range(1, 8)]
+    served = {d["date"]: {b["paper"] for b in blocks(d)} for d in r["days"]}
+    for pid in near:
+        gap = 0
+        for day in first8:
+            gap = 0 if pid in served.get(day, set()) else gap + 1
+            assert gap <= 2, (pid, day)
+    assert any("its turn: no block for" in d["why"] for d in r["days"])
     assert ww_engines.normalize_inputs({"exams": [{**SHEET[0], "floor_minutes": 45}]})["exams"][0]["floor_minutes"] == 45
 
 

@@ -1,7 +1,8 @@
 """/api/mission: Mission Germoney v2, the plan engine (rules in germoney.py, "the plan engine").
 
     GET    /api/mission/today              today's blocks + contracts (frozen per day), wins, exam mode; while a paper
-                                           lies ahead the study blocks are the exam plan's (`study`, `rotation_used` false)
+                                           lies ahead the exam plan's study blocks come in `study {source, blocks, say}` and
+                                           `rotation_used` is false; `blocks` stays the frozen day's, so its contracts stay
     POST   /api/mission/today/reroll       rebuild today's plan (after a bank update, say)
     GET    /api/mission/state              progress: node statuses, contracts done, events, rotation, parking
     GET    /api/mission/bank               the merged bank as the server sees it, with its warnings/errors
@@ -50,18 +51,23 @@
     GET    /api/mission/exams              papers ahead: coverage, the block plan to the last paper by the printed rule
                                            (`reason`, a `why` a day; each block has start, end, sprints, ref {subject, unit}),
                                            each paper's `due` and `open_marks` (ww_exams.py)
-    POST   /api/mission/exams/plan/start   E-03 {days?: 1..31, 7 when absent} -> {ok, from, to, written, removed, rows, reason,
-                                           say}: the plan's blocks as day-plan rows (source "plan", kind "study"); plan rows
-                                           from today on that are not done are replaced, hand rows never touched
+    POST   /api/mission/exams/plan/start   E-03 {days?: 1..31, 7 when absent} -> {ok, from, to, now, written, removed,
+                                           past_left_out, rows, reason, say}: the plan's blocks as day-plan rows (source
+                                           "plan", kind "study", plan_day); today's blocks already past the clock are not
+                                           written; it replaces only plan rows still planned, not edited, not past, of a plan
+                                           day from today to its last day; done, skipped, edited and hand rows stay
     POST   /api/mission/exams/{subject}/{op}  op topic {key, state} (E-01: none | started | practised | completed | mastered;
                                            learned and solid are still taken as completed and mastered; one event a write)
                                            | minutes {minutes} | paper {score, max}
     GET    /api/mission/day/plan           D-01 ?from=&to= (from: today when absent; to: every later row) -> {from, to,
-                                           rows: [{id, date, time, minutes, text, kind, status, source, ref}]}
+                                           rows: [{id, date, time, minutes, text, kind, status, source, ref, edited?}],
+                                           fault?}; a stored plan that cannot be read answers `fault` and every write
+                                           to it is 409 with nothing written
     POST   /api/mission/day/plan           D-02 {date, time?, minutes?, text, kind?} -> {ok, row}; kind study (default) |
                                            class | practical | exam | other; status starts planned; source "hand"
     PATCH  /api/mission/day/plan/{id}      D-03 {date?, time?, minutes?, text?, status?} -> {ok, row}; status planned | done |
-                                           skipped; an unknown id is 404, a bad value 400
+                                           skipped; a plan row changed here keeps source "plan" and gets edited: true;
+                                           an unknown id is 404, a bad value 400
     DELETE /api/mission/day/plan/{id}      D-04 -> {ok, removed}; kept under its own store key (@ww_day_plan), under the plan's lock
     GET    /api/mission/attendance         today's classes to tap + classes of margin per subject (ww_attendance.py)
     POST   /api/mission/attendance/{slot}/{status}  present | absent | cancelled | clear, for today
@@ -208,6 +214,8 @@ def register(app: FastAPI, svc, bus) -> None:
             return fn(*a, **k)
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
+        except germoney.DayPlanUnreadable as e:     # the stored day plan cannot be read: nothing was written
+            raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
 

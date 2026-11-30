@@ -132,8 +132,7 @@ def test_today_takes_its_study_blocks_from_the_plan_while_a_paper_is_ahead(plan)
     t = plan.today(TODAY)
     assert t["study"]["source"] == "exam_plan" and t["rotation_used"] is False
     assert "not yet written" in t["study"]["say"] and "rotation is kept and not used" in t["study"]["say"]
-    assert {b["kind"] for b in t["blocks"]} <= {"study", "protected"}
-    assert all(b["id"] and b["label"] and b["minutes"] for b in t["blocks"] if b["kind"] == "study")
+    assert all(b["id"] and b["label"] and b["minutes"] for b in t["study"]["blocks"])
     plan.exam_plan_start(2, today=TODAY)
     t = plan.today(TODAY)
     assert "rows the exam plan wrote" in t["study"]["say"]
@@ -144,6 +143,61 @@ def test_today_takes_its_study_blocks_from_the_plan_while_a_paper_is_ahead(plan)
 def test_after_the_last_paper_the_rotation_is_used_again(plan):
     t = plan.today("2026-12-12")
     assert t["study"] is None and t["rotation_used"] is True
+
+
+def test_the_frozen_days_contracts_stay_listed_and_tickable_while_a_paper_is_ahead(plan):
+    t = plan.today(TODAY)
+    assert t["study"] is not None
+    frozen = plan.load(TODAY)["days"][TODAY]
+    assert t["blocks"] == frozen["blocks"]                      # the blocks are the frozen day's, untouched
+    kinds = {b["kind"] for b in t["blocks"]}
+    listed = [c for c in t["contracts"] if c["slot"] in kinds and not c["done"]]
+    assert listed                                               # every screen can group them under a block
+    r = plan.complete(listed[0]["key"], today=TODAY)
+    assert r["ok"] and next(c for c in plan.today(TODAY)["contracts"] if c["key"] == listed[0]["key"])["done"]
+
+
+def test_start_keeps_rows_he_edited_or_skipped_and_rows_past_its_last_day(plan):
+    plan.exam_plan_start(7, today=TODAY)
+    pr = [x for x in plan.day_plan(today=TODAY)["rows"] if x["source"] == "plan"]
+    moved = plan.day_plan_patch(pr[0]["id"], {"time": "21:00", "text": "Moved by me"})["row"]
+    skipped = plan.day_plan_patch(pr[1]["id"], {"status": "skipped"})["row"]
+    assert moved["edited"] and moved["source"] == "plan"
+    later = [x for x in pr if x["plan_day"] > "2026-12-02"]
+    assert later
+    r = plan.exam_plan_start(2, today=TODAY)                  # a short start after a long one
+    ids = {x["id"] for x in plan.day_plan(today=TODAY)["rows"]}
+    assert moved["id"] in ids and skipped["id"] in ids
+    assert all(x["id"] in ids for x in later)                 # days 3 to 7 are not deleted unwritten
+    assert r["to"] == "2026-12-02"
+
+
+def test_a_start_late_in_the_day_writes_no_past_row_and_keeps_last_nights(plan):
+    r = plan.exam_plan_start(2, today=TODAY, now="23:30")
+    assert all(not (x["date"] == TODAY and x["time"] < "23:30") for x in r["rows"])
+    assert r["past_left_out"] > 0 and "already past 23:30" in r["say"]
+    # a row of last night after midnight (plan day yesterday) is not deleted by a start at 00:40
+    v = json.loads(plan.kv.get(g.DAY_PLAN_KEY))
+    v["rows"].append({"id": "d900", "date": TODAY, "time": "00:20", "minutes": 25, "text": "Night block", "kind": "study",
+                      "status": "planned", "source": "plan", "ref": {"subject": "alpha", "unit": 1}, "plan_day": "2026-11-30"})
+    plan.kv.set(g.DAY_PLAN_KEY, json.dumps(v))
+    plan.exam_plan_start(2, today=TODAY, now="00:40")
+    assert "d900" in {x["id"] for x in plan.day_plan(today=TODAY)["rows"]}
+    with pytest.raises(ValueError):
+        plan.exam_plan_start(2, today=TODAY, now="25:00")
+
+
+@pytest.mark.parametrize("stored", ["{not json", "[1, 2]", '{"rows": "x"}'])
+def test_an_unreadable_day_plan_is_never_written_over(plan, stored):
+    plan.kv.set(g.DAY_PLAN_KEY, stored)
+    got = plan.day_plan(today=TODAY)
+    assert got["rows"] == [] and "cannot be read" in got["fault"]
+    for write in (lambda: plan.day_plan_add({"date": "2026-12-02", "text": "x"}),
+                  lambda: plan.day_plan_patch("d1", {"status": "done"}), lambda: plan.day_plan_delete("d1"),
+                  lambda: plan.exam_plan_start(2, today=TODAY)):
+        with pytest.raises(g.DayPlanUnreadable, match="Nothing was written"):
+            write()
+    assert plan.kv.get(g.DAY_PLAN_KEY) == stored
 
 
 # ------------------------------------------------------------------ the blocked replace (UI requests 22 and 30)
@@ -234,3 +288,6 @@ def test_the_routes(client):
     assert ex["day"]["wake"] == "10:30" and ex["reason"] and all(day["why"] for day in ex["days"])
     t = c.get("/api/mission/today").json()
     assert t["study"]["source"] == "exam_plan" and t["rotation_used"] is False
+    c.app.state.svc.kv.set(g.DAY_PLAN_KEY, "{not json")
+    assert c.post("/api/mission/day/plan", json={"date": "2026-12-02", "text": "x"}).status_code == 409
+    assert "cannot be read" in c.get("/api/mission/day/plan").json()["fault"]

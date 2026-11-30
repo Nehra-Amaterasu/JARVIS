@@ -353,7 +353,11 @@ def normalize_inputs(raw: Any) -> dict:
                       "may_miss": bool(x.get("may_miss")),
                       "kind": x["kind"] if x.get("kind") in EXAM_KINDS else "other",
                       "approx": bool(x.get("approx")),
-                      "difficulty": x["difficulty"] if x.get("difficulty") in ("easy", "normal", "hard") else "normal",
+                      # "medium" is his word for normal (coordinator, 30 Nov)
+                      "difficulty": {"medium": "normal"}.get(x.get("difficulty"), x.get("difficulty"))
+                      if x.get("difficulty") in ("easy", "normal", "medium", "hard") else "normal",
+                      # the exam plan's rule f: his own weight on a paper, low x0.6, high x1.4
+                      "priority": x["priority"] if x.get("priority") in ("low", "normal", "high") else "normal",
                       "max": mx, "target": max(0.0, min(mx, tgt)) if tgt is not None else None,
                       # rule d of the exam plan: a thin daily thread for a far-off weak subject, minutes a day
                       "floor_minutes": int(_num(x.get("floor_minutes"), 0, 300, 0)),
@@ -431,13 +435,23 @@ def normalize_inputs(raw: Any) -> dict:
     fixed = []
     for f in dr.get("fixed") or []:
         ok = isinstance(f, dict) and _d(f.get("date")) and isinstance(f.get("start"), str) and _HHMM.match(f["start"]) \
-            and (f.get("end") is None or (isinstance(f.get("end"), str) and _HHMM.match(f["end"]) and f["end"] > f["start"])) \
+            and (f.get("end") is None or (isinstance(f.get("end"), str) and _HHMM.match(f["end"]))) \
             and isinstance(f.get("text"), str) and 1 <= len(f["text"].strip()) <= 300
         if not ok:
-            warn.append("a fixed row of the day without a date, a start, an end after it or a text dropped")
+            warn.append("a fixed row of the day without a date, a start, an end or a text dropped")
             continue
-        fixed.append({"date": f["date"], "start": f["start"], "end": f.get("end"), "text": f["text"].strip(),
-                      "kind": f["kind"] if f.get("kind") in DAY_KINDS else "other"})
+        row = {"date": f["date"], "start": f["start"], "end": f.get("end"), "text": f["text"].strip(),
+               "kind": f["kind"] if f.get("kind") in DAY_KINDS else "other"}
+        if row["end"] is not None and row["end"] <= row["start"]:
+            # an end before the start crosses midnight: kept as two rows, each said so, never dropped unseen
+            nxt = date.fromordinal(date.fromisoformat(row["date"]).toordinal() + 1).isoformat()
+            fixed.append({**row, "end": "23:59"})
+            if row["end"] > "00:00":
+                fixed.append({**row, "date": nxt, "start": "00:00"})
+            warn.append(f"fixed row \"{row['text'][:40]}\" on {row['date']} ends after midnight: kept as two rows, "
+                        f"to 23:59 and from 00:00 on {nxt}")
+            continue
+        fixed.append(row)
     day_in = {"wake": dr["wake"] if isinstance(dr.get("wake"), str) and _HHMM.match(dr["wake"]) else DAY_DEFAULT["wake"],
               "sleep": dr["sleep"] if isinstance(dr.get("sleep"), str) and _HHMM.match(dr["sleep"]) else DAY_DEFAULT["sleep"],
               "sprint_minutes": int(_num(dr.get("sprint_minutes"), 10, 60, DAY_DEFAULT["sprint_minutes"])),

@@ -62,6 +62,13 @@ MAX_SUBJECTS = 3          # rule d: at most 3 subjects on one day
 MIN_SPRINTS = 2           # rule d: no block under 2 sprints when a day is split
 OPEN_FLOOR = 0.15         # rule c: a finished subject still keeps 15 % of its marks open, so it gets a pass
 OWN_DUE_FREE_DAYS = 2     # rule c: fewer free days than this after the paper before, and it is due on that paper's date
+# Rule f, his own settings (coordinator, 30 Nov): an easy paper's weight is cut and a hard one raised; on his
+# store the paper he calls easy took 16 h while a 40-topic subject took under 9 before this.
+DIFF_WEIGHT = {"easy": 0.6, "normal": 1.0, "hard": 1.3}
+PRIORITY_WEIGHT = {"low": 0.6, "normal": 1.0, "high": 1.4}
+# Rule g, turns: within a factor of 2 of the cap's last place, nobody waits over 2 days without a block.
+TURN_FACTOR = 2.0
+TURN_WAIT = 2
 CLASS_MINUTES = 60        # a timetable slot typed without an end
 ASSUMED_PAPER = ("10:00", "13:00")   # a paper typed without a time: the common morning sitting, said so in `why`
 KIND_LABEL = {"cie": "CIE", "end_sem": "End-sem", "backlog": "Backlog", "other": "Other"}
@@ -70,13 +77,17 @@ DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 RULE = ("a. The day before a paper belongs to that paper; when two papers fall on consecutive days, the day before "
         "the first is split between both by open marks. "
         "b. On a paper's day, the time after the paper and a rest of 90 minutes goes to the next paper. "
-        "c. Every other day is split among the papers still ahead by open marks over the days until each is due. "
+        "c. Every other day is split among the papers still ahead by open marks over the days until each is due, "
+        "times your settings (f). "
         "Open marks are the paper's total times the share of its syllabus topics not yet completed or mastered, at "
         "least 15 % of the total. A paper is due on its own date, except that a paper with fewer than 2 free days "
         "after the paper before it is due on that earlier paper's date, so it is ready before the run starts. "
         "d. At most 3 subjects on one day and no block under 2 sprints; a floor of minutes a day typed for a paper "
         "keeps a thin daily thread for it. "
         "e. Each block names a subject and a unit, the unit with the most open topics first. "
+        "f. Your settings on an exam row weigh in: difficulty easy x0.6, hard x1.3; priority low x0.6, high x1.4. "
+        "g. Turns: when more papers are ahead than fit in a day, a paper whose weight is within a factor of 2 of "
+        "the last one chosen does not wait more than 2 days without a block; the one that has waited longest goes first. "
         "Study sits only between wake and sleep, around fixed rows, classes and the papers.")
 
 
@@ -191,11 +202,15 @@ def due_dates(papers: list[dict]) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _split(n: int, cands: list[tuple[str, float]], floors: Optional[dict[str, int]] = None) -> list[tuple[str, int]]:
+def _split(n: int, cands: list[tuple[str, float]], floors: Optional[dict[str, int]] = None,
+           ordered: bool = False) -> list[tuple[str, int]]:
     """n sprints among candidates (id, weight), rule d: at most 3 subjects, at least 2 sprints each,
-    floors first. A day that holds fewer than 2 sprints gives them all to the heaviest candidate."""
+    floors first. A day that holds fewer than 2 sprints gives them all to the first candidate.
+    `ordered`: the candidates come already in the order they are chosen in (rule f, turns); the
+    sprints are still shared by weight."""
     floors = floors or {}
-    cands = sorted(cands, key=lambda c: (-c[1], c[0]))
+    if not ordered:
+        cands = sorted(cands, key=lambda c: (-c[1], c[0]))
     if n <= 0 or not cands:
         return []
     if n < MIN_SPRINTS:
@@ -358,26 +373,60 @@ def _segments(papers: list[dict], today: str, study: dict, cfg: dict, timetable:
     return out
 
 
+def factor_of(p: dict) -> tuple[float, list[str]]:
+    """His own settings on the exam row as one factor, and the words that name each one not 1.0."""
+    d = DIFF_WEIGHT.get(str(p.get("difficulty") or "normal"), 1.0)
+    pr = PRIORITY_WEIGHT.get(str(p.get("priority") or "normal"), 1.0)
+    words = []
+    if d != 1.0:
+        words.append(f"x{d:g} for difficulty {p.get('difficulty')}")
+    if pr != 1.0:
+        words.append(f"x{pr:g} for priority {p.get('priority')}")
+    return d * pr, words
+
+
 def _plan(segs: list[dict], papers: list[dict], marks: dict[str, float], due: dict[str, tuple[str, str]],
-          cfg: dict, floors: dict[str, int]) -> list[dict]:
+          cfg: dict, floors: dict[str, int], today: str) -> list[dict]:
     sprint = cfg["sprint"]
+    fac = {p["id"]: factor_of(p)[0] for p in papers}
+    fwords = {p["id"]: factor_of(p)[1] for p in papers}
+    last_block = {p["id"]: add_days(today, -1) for p in papers}      # rule f counts waiting from today
     for seg in segs:
         cap = min(seg["budget"] // sprint, _fits(seg["windows"], sprint))
         free = sum(b - a for a, b in seg["windows"])
         seg["minutes"] = min(seg["budget"], free)
+        seg["turns"] = {}
         if seg["rule"] in ("a", "b"):
-            cands = [(p["id"], marks[p["id"]]) for p in seg["targets"]]
+            cands = [(p["id"], round(marks[p["id"]] * fac[p["id"]], 3)) for p in seg["targets"]]
             alloc = _split(cap, cands)
             seg["weights"] = {pid: w for pid, w in cands}
         else:
             ahead = [p for p in papers if p["date"] > seg["date"]]
             left = {p["id"]: max(1, days_between(seg["date"], due[p["id"]][0])) for p in ahead}
-            cands = [(p["id"], round(marks[p["id"]] / left[p["id"]], 3)) for p in ahead]
+            cands = [(p["id"], round(marks[p["id"]] * fac[p["id"]] / left[p["id"]], 3)) for p in ahead]
             seg["days_left"] = left
             fl = {p["id"]: max(MIN_SPRINTS, math.ceil(floors[p["id"]] / sprint)) for p in ahead if floors.get(p["id"])}
-            alloc = _split(cap, cands, fl)
+            # Rule f, turns (review of 30 Nov: three papers took every day while two due with the third got
+            # nothing until 3 days before): among papers whose weight is within a factor of 2 of the cap's
+            # last place, the one that has waited longest goes first, waiting counted to at most 2 days.
+            ranked = sorted(cands, key=lambda c: (-c[1], c[0]))
+            k = max(1, min(MAX_SUBJECTS, len(ranked), cap // MIN_SPRINTS))
+            if ranked and len(ranked) > k:
+                bar = ranked[k - 1][1] / TURN_FACTOR
+                wait = {pid: max(0, days_between(last_block[pid], seg["date"]) - 1) for pid, _ in ranked}
+                pool = [c for c in ranked if c[1] >= bar]
+                order = sorted(pool, key=lambda c: (-min(wait[c[0]], TURN_WAIT), -c[1], c[0]))
+                order += [c for c in ranked if c not in order]
+                top = {c[0] for c in ranked[:k]}
+                seg["turns"] = {c[0]: wait[c[0]] for c in order[:k] if c[0] not in top}
+                alloc = _split(cap, order, fl, ordered=True)
+            else:
+                alloc = _split(cap, cands, fl)
             seg["weights"] = dict(cands)
         seg["placed"] = _place(seg["windows"], alloc, sprint)
+        seg["fwords"] = {pid: fwords[pid] for pid in seg["weights"] if fwords.get(pid)}
+        for pl in seg["placed"]:
+            last_block[pl["paper"]] = max(last_block.get(pl["paper"], seg["date"]), seg["date"])
     return segs
 
 
@@ -399,6 +448,12 @@ def _why(seg: dict, titles: dict[str, str], marks: dict[str, float], assumed: li
         s = ("Split among the papers ahead by open marks over the days until each is due: "
              + ", ".join(f"{titles[k]} {marks[k]:g} marks over {plural(seg['days_left'][k], 'day')}" for k, _ in top)
              + f"; at most {MAX_SUBJECTS} subjects.")
+        for pid, n in ((k, v) for k, v in (seg.get("turns") or {}).items() if v > 0):
+            s += f" {titles[pid]} has its turn: no block for {plural(n, 'day')}."
+    placed = {pl["paper"] for pl in seg["placed"]}
+    fw = [f"{titles[pid]} {', '.join(w)}" for pid, w in (seg.get("fwords") or {}).items() if pid in placed]
+    if fw:
+        s += " Your settings on the exam rows: " + "; ".join(fw) + "."
     if not seg["placed"]:
         s += " No sprint fits: no free time is left between wake and sleep after fixed rows, classes and papers." \
             if seg["budget"] else " No study minutes are left for this stretch."
@@ -417,7 +472,8 @@ def _fill(segs: list[dict], items: dict[str, list[dict]], titles: dict[str, str]
     for p in papers:
         by_day.setdefault(p["date"], []).append(p)
     for seg in segs:
-        if seg["minutes"] <= 0:
+        # an empty short look before a paper says nothing worth a line on every paper day (review, 30 Nov)
+        if seg["minutes"] <= 0 or (seg.get("light") and not seg["placed"]):
             continue
         blocks = []
         for pl in seg["placed"]:
@@ -487,6 +543,7 @@ def exams(inputs: dict, today: str, subjects: Optional[list[dict]] = None, prep:
                      "duration_min": (e_m - s_m) if s_m is not None and e_m is not None and e_m > s_m else None,
                      "coverage": _coverage(topics), "topics": topics, "work_minutes": work[p["id"]],
                      "logged_minutes": logged, "open_marks": marks[p["id"]], "open_share": share,
+                     "settings_factor": round(factor_of(p)[0], 3),
                      "paper_score": {"score": last["score"], "max": last["max"], "date": last["date"],
                                      "on_target": (last["score"] / last["max"] >= p["target"] / (p.get("max") or 20))
                                      if p.get("target") is not None else None} if last else None,
@@ -497,7 +554,7 @@ def exams(inputs: dict, today: str, subjects: Optional[list[dict]] = None, prep:
     due = due_dates(sittable)
     floors = {p["id"]: int(p.get("floor_minutes") or 0) for p in sittable}
     segs = _plan(_segments(sittable, today, study, cfg, inputs.get("timetable") or {}, logged_today),
-                 sittable, marks, due, cfg, floors)
+                 sittable, marks, due, cfg, floors, today)
     days = _fill(segs, items, titles, sub_of, units, opn, cfg["sprint"], marks, sittable)
     planned = {p["id"]: 0 for p in papers}
     for d in days:

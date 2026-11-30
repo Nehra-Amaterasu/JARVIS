@@ -116,7 +116,7 @@ function Sheet({ ground }: { ground: GroundId }) {
 const entries: GalleryEntryX[] = [
   {
     id: 'v3/Palettes',
-    title: 'Palettes: the six sets side by side',
+    title: 'Palettes: the seven sets side by side',
     group: 'kit',
     note: 'Package K: amber (the reset of 28 Nov) and five designed palettes, each on the dark and the light ground, with hex and contrast, and real kit components on a tray. Fixtures only.',
     merged: 'K, 28 Nov 2026',

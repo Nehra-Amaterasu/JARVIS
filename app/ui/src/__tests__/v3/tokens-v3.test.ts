@@ -264,7 +264,7 @@ describe('the existing roles, high contrast and forced colours', () => {
     expect(block!.selectors.every((s) => s.includes(":not([data-contrast='high'])"))).toBe(true)
     expect(block!.decls).toMatchObject({
       '--surface-raised': 'var(--raised)', '--surface-raised-hi': 'var(--raised-hi)', '--ink-1': 'var(--ink)', '--ink-2': 'var(--ink2)', '--ink-3': 'var(--ink3)',
-      '--state-measured': 'var(--live)', '--state-fault': 'var(--fault)', '--state-simulated': 'var(--sim)', '--accent-fill': 'var(--accent)', '--accent-on': 'var(--on-accent)',
+      '--state-measured': 'var(--live)', '--state-fault': 'var(--fault)', '--state-simulated': 'var(--sim)', '--accent-fill': 'var(--accent-a)', '--accent-on': 'var(--on-accent)',
       '--elev-raised': 'var(--sh-raise)', '--elev-pressed': 'var(--sh-press)', '--rim-shade': 'transparent', '--engrave-dark': 'transparent',
     })
     expect(block!.decls['--surface-sunk']).toContain('--c-well')

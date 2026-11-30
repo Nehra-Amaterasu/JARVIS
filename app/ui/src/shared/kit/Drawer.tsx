@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { IconButton } from './Button'
@@ -20,6 +20,18 @@ export interface DrawerProps {
 }
 
 type Phase = 'closed' | 'open' | 'closing'
+
+/**
+ * The frosted dim behind a drawer under the v3 look (package X, 30 Nov; the owner wants frosted glass "like VS Code dialog boxes",
+ * never a coloured wash): the screen behind is blurred 10 px and drained of colour (saturate 0), under the neutral black scrim
+ * (glass.css --v3-scrim, .18 light / .4 dark). Set inline because the build strips backdrop-filter from stylesheets (and the CSS
+ * lints forbid it there). The older look keeps its plain scrim.
+ */
+const FROST = 'blur(10px) saturate(0)'
+function frost(): CSSProperties | undefined {
+  if (typeof document === 'undefined' || document.documentElement.getAttribute('data-look') !== 'v3') return undefined
+  return { backdropFilter: FROST, WebkitBackdropFilter: FROST }
+}
 
 /**
  * One drawer instead of three `role=dialog` copies (Settings drawer, Reader drawer, `tb-menu`).
@@ -70,7 +82,7 @@ export function Drawer({ open, onClose, title, titleId, place = 'right', classNa
   const shown = phase !== 'closed'
   return createPortal(
     <div ref={portal} className="ww-portal" data-section="wellwisher">
-      <div className="ww-scrim" data-state={phase === 'open' ? 'open' : 'closed'} aria-hidden="true" onClick={onClose} />
+      <div className="ww-scrim" data-state={phase === 'open' ? 'open' : 'closed'} aria-hidden="true" onClick={onClose} style={frost()} />
       <div
         ref={panel}
         className={cx('ww-sheet', className)}

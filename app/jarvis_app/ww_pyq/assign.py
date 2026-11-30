@@ -2,7 +2,7 @@
 
     load_manifest()                                   -> (manifest or None, fault sentence)  the Classroom manifest, read only
     classroom_file(manifest, paper)                   -> the Classroom file record a paper came from, or None
-    counts(store, subjects, manifest)                 -> R-65 {papers, without_subject, ..., by_subject, courses}
+    counts(store, subjects, manifest)                 -> R-65 {papers, without_subject, ..., by_subject, courses, shelved}
     propose(store, subjects, manifest, apply, use_model, model, limit) -> R-66 {items, counts, courses}
 
 A paper is linked to its Classroom file by the file record's `paper_id` (written by the hand-off to the paper desk, G-13 and
@@ -37,7 +37,7 @@ from collections import Counter
 from typing import Callable, Optional
 
 from . import next as pnext
-from .prep import ROLES, Model, ask, exam_key, role_by_rule, role_of
+from .prep import ROLES, Model, ask, counts_as_question, exam_key, is_shelved, role_by_rule, role_of
 from .store import NOT_PRINTED, Store
 
 OPENING = 600
@@ -184,6 +184,11 @@ def counts(store: Store, subjects: list[dict], manifest: Optional[dict], fault: 
     by_pid: dict[str, list[dict]] = {}
     for q in store.list_questions():
         by_pid.setdefault(q["paper_id"], []).append(q)
+    # a shelved paper (R-87, a course of an earlier term) is in no count below, only in `shelved` (wave EW15 S1)
+    shelf = [p for p in every if is_shelved(p)]
+    shelved = {"papers": len(shelf), "questions": sum(1 for p in shelf for q in by_pid.get(p["id"], [])
+                                                      if counts_as_question(q, p, include_shelved=True))}
+    every = [p for p in every if not is_shelved(p)]
     sols = [p for p in every if role_of(p) == "solution"]
     papers = [p for p in every if role_of(p) != "solution"]
     # what counts as a question: every item of a paper, and of a solution sheet only the questions split out of it (R-86)
@@ -256,7 +261,7 @@ def counts(store: Store, subjects: list[dict], manifest: Optional[dict], fault: 
         mapped = sum(1 for c in cs.values() if isinstance(c, dict) and c.get("subject"))
         courses = {"mapped": mapped, "unmapped": len(cs) - mapped, "state": "live", "reason": ""}
     return {**total, "without_subject": len(loose), "by_subject": sorted(by.values(), key=lambda r: r["subject"]),
-            "courses": courses, **extra}
+            "courses": courses, "shelved": shelved, **extra}
 
 
 # ------------------------------------------------------------------ R-66
@@ -369,6 +374,11 @@ def propose(store: Store, subjects: list[dict], manifest: Optional[dict], *, app
             sid, rule = kept, "model"                    # this model was asked before: its pick is on file, not asked twice
         elif stale and p.get("subject_suggestion_model") == model.name:
             pass
+        elif not sid and is_shelved(p):
+            # a paper of a course of an earlier term (R-87): the rules above still run, so one that names a subject's own
+            # code comes back with it, but the model is not asked: 47 such papers were 47 calls on his store (29 Nov)
+            tally["shelved"] += 1
+            item["reason"] = "Shelved: a course of an earlier term; the model is not asked about it."
         elif not sid and use_model and model.mode != "off" and asked < limit and subs:
             asked += 1
             ans = ask("subject_pick", {"title": str(p.get("title") or "")[:200], "opening": _opening(store, p),
@@ -416,7 +426,8 @@ def propose(store: Store, subjects: list[dict], manifest: Optional[dict], *, app
             progress(1)
     proposed = {it["paper"]: it["subject"] for it in items if it["subject"] and it["rule"] in ("course", "code", "name")}
     return {"items": items, "counts": {k: tally.get(k, 0) for k in ("course", "code", "name", "model", "none", "has_subject",
-                                                                      "model_failed", "model_dropped", "dropped_by_code")},
+                                                                      "model_failed", "model_dropped", "dropped_by_code",
+                                                                      "shelved")},
             "asked": asked, "courses": _course_rows(subs, manifest), "roles": roles,
             "role_counts": {r: sum(1 for x in roles if x["role"] == r) for r in ("question_bank", "solution")},
             "pairs": _pairs(store, proposed, apply), "stopped": stopped}

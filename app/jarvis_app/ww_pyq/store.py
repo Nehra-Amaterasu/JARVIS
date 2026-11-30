@@ -36,6 +36,7 @@ from .. import ww_bank_store
 _TEXTS: dict[str, tuple[int, int, str]] = {}      # path -> (time of change in ns, size, text): see Store._read_text
 _TEXTS_LOCK = threading.Lock()
 _TEXTS_MAX = 512
+from .roles import is_shelved
 from .schema import (EXAM_KINDS, FLOOR_PAPERS, FLOOR_QUESTIONS, MAX_TEXT, Q_STATUSES, Q_TYPES,
                      Coverage, Crop, PaperMeta, Question, QuestionDraft)
 
@@ -246,6 +247,11 @@ class Store:
         q.setdefault("difficulty_source", "")
         q.setdefault("level", None)                 # 1 to 5 (wave EW13, ww_pyq/levels.py), with who set it
         q.setdefault("level_source", "none")
+        # wave EW15 S3: a question the model drafted from his notes and the policy accepted says so in fields alone
+        # (origin "model-draft", unchecked, draft_model), and he can mark any question wrong (R-07, flag_by "hand")
+        q.setdefault("unchecked", False)
+        q.setdefault("draft_model", "")
+        q.setdefault("flag", None)
         q.setdefault("family_id", "")
         q.setdefault("edited", False)
         q.setdefault("updated", "")
@@ -516,6 +522,11 @@ class Store:
             elif k == "level_source" and v not in _LEVEL_SOURCES:
                 raise ValueError("A level is set by rule, model or hand.")
             new[k] = v
+        # he accepted it, or typed its words or marks: it is checked now, and R-90 (which returns only what is still
+        # unchecked) leaves it alone. A flag, a level or a topic alone is not a reading of the question
+        if by == "hand" and new.get("unchecked") is True and (
+                changes.get("status") == "accepted" or "text" in changes or "marks" in changes):
+            new["unchecked"] = False
         if by == "hand" and ("unit" in changes or "topic" in changes) and "tag_source" not in changes:
             new["tag_source"] = "hand"
         if "level" in changes:
@@ -579,7 +590,8 @@ class Store:
     def coverage(self, subject: str) -> Coverage:
         subject = ww_bank_store.slug(subject)
         with self._lock:
-            papers = [p for p in self._papers().values() if p.get("subject") == subject]
+            # roles.is_shelved: a shelved paper has no subject, so none is here; the one test keeps it so if that changes
+            papers = [p for p in self._papers().values() if p.get("subject") == subject and not is_shelved(p)]
             qs = [q for p in papers for q in self._questions_of(p["id"])]
         acc = [q for q in qs if q["status"] == "accepted"]
         n_acc = len(acc)
@@ -596,7 +608,7 @@ class Store:
         `sitting` is one per paper because the generator counts distinct sittings as papers."""
         subject = ww_bank_store.slug(subject)
         with self._lock:
-            papers = {p["id"]: p for p in self._papers().values() if p.get("subject") == subject}
+            papers = {p["id"]: p for p in self._papers().values() if p.get("subject") == subject and not is_shelved(p)}
             rows = []
             for pid, p in papers.items():
                 sitting = " ".join(x for x in (str(p.get("title") or ""), str(p.get("year") or "")) if x) or pid

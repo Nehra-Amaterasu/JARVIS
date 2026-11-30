@@ -36,7 +36,7 @@ ACADEMICS = {"semester": None, "plan": {}, "calendar": {}, "rescue": None, "unre
                           {"id": "maths", "name": "Maths", "kind": "current", "question_bank": [], "units": []}]}
 BANNED = ("important", "likely", "expected", "will be asked", "probability", "chance", "predict")
 TODAY = date.today()
-ITEM_KEYS = {"n", "question_id", "marks", "unit", "topic", "topic_key", "level"}          # level since wave EW14
+ITEM_KEYS = {"n", "question_id", "marks", "unit", "topic", "topic_key", "level", "unchecked"}   # level since wave EW14, unchecked since EW15
 MARK_KEYS = {"question_id", "got", "max", "minutes", "at", "level"}
 NO_LADDER = "No accepted question of this topic has a level from 1 to 5 yet, so there is no ladder to stand on."
 IN4 = (TODAY + timedelta(days=4)).isoformat()
@@ -191,7 +191,7 @@ def test_the_sheet_follows_the_counted_order_and_prints_its_terms(env):
         t = by[it["topic_key"]]["terms"]
         assert it["why"] == {"days_left": 4, "marks_weight": t["marks_weight"], "share": t["seen_share"],
                              "proficiency": t["proficiency"], "measured": t["measured"], "syllabus_weight": t["syllabus_weight"],
-                             "stands_on": None, "ladder": NO_LADDER}
+                             "stands_on": None, "ladder": NO_LADDER, "counted": True, "reason": by[it["topic_key"]]["reason"]}
         assert it["why"]["measured"] is False and it["origin"] == "paper" and it["text_status"] == "verified"
         assert it["question_id"] in by[it["topic_key"]]["question_ids"] and it["level"] is None
     assert j["reason"] == "Tonight's sheet: 4 questions, Signals, paper in 4 days. 4 topics had a question to give."
@@ -590,7 +590,7 @@ def test_only_accepted_questions_stand_and_the_file_has_the_shared_shape(env):
     assert all(set(i) == ITEM_KEYS for i in raw["items"])
     for it in sheet["items"]:
         assert set(it["why"]) == {"days_left", "marks_weight", "share", "proficiency", "measured", "syllabus_weight",
-                                  "stands_on", "ladder"}
+                                  "stands_on", "ladder", "counted", "reason"}
 
 
 @pytest.mark.parametrize("sid", ["2026-11-27-..\\x", "2026-11-27-c:x", "C:%5Cx", "2026-11-27-signäls", "2026-11-27-%2e%2e"])

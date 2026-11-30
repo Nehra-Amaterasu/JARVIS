@@ -64,7 +64,7 @@ from typing import Any, Callable, NamedTuple, Optional
 from .. import ww_counsel
 from . import api, ingest, settings, tag
 from .blueprint import write_json_atomic
-from .roles import HELD_ROLES, ROLES, counts_as_question, role_of  # noqa: F401  (re-exported: old imports keep working)
+from .roles import HELD_ROLES, ROLES, counts_as_question, is_shelved, role_of  # noqa: F401  (re-exported: old imports keep working)
 from .store import NOT_PRINTED, Store
 
 MODEL_BATCH = 20
@@ -80,8 +80,12 @@ SCRATCH_DIR = "reread"
 SHORT_ITEM = 25                                  # under this, an item is a heading or a stub ("Q1", "Section B", "OR")
 LONG_ITEM = 300                                  # over this with no asking, an answer paragraph
 # levels (EW13, ww_pyq/levels.py) after tags, before accept; solutions (EW14 W4, ww_pyq/solutions.py) after reread,
-# because a sheet read again has new items to split, and before tags, so the split questions are tagged in the same run
-STEPS = ("subjects", "reread", "solutions", "tags", "levels", "accept")
+# because a sheet read again has new items to split, and before tags, so the split questions are tagged in the same run;
+# shelve (EW15 S1, ww_pyq/shelve.py) first, so no later step spends a model call on the 47 papers of earlier terms;
+# drafts (EW15 S3, ww_pyq/draft_fill.py) after tags, so a topic's tagged questions are counted before it is called
+# short, and before levels, so the rule may level the drafts in the same run. ORDER is the one order of the job; a name
+# in it is a step only while PrepJob has its `_step_<name>` (STEPS, set below the class)
+ORDER = ("shelve", "subjects", "reread", "solutions", "tags", "drafts", "levels", "accept")
 MAX_JOB_SUBJECTS = 50
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 # a verb of asking, as a word start: "stat" also meets "statement", which only ever makes the rule say "question" and
@@ -455,7 +459,7 @@ def _topic_lines(topics: list[dict]) -> tuple[str, dict]:
 def _done(q: dict) -> bool:
     """A question whose tag is settled: set by hand, or a topic set by the rule or the model."""
     src = q.get("tag_source")
-    return src == "hand" or (src in ("rule", "model") and bool(str(q.get("topic") or "").strip()))
+    return src == "hand" or (src in ("rule", "model", "draft") and bool(str(q.get("topic") or "").strip()))
 
 
 def _held_unit(q: dict) -> Optional[int]:
@@ -680,9 +684,12 @@ def unaccept(store: Store, sid: str) -> dict:
 
 # ------------------------------------------------------------------ R-72 to R-74 the job
 def check_steps(steps: Any) -> list[str]:
-    """The steps asked for, in the one order they run (subjects, reread, solutions, tags, levels, accept)."""
+    """The steps asked for, in the one order they run (ORDER: shelve, subjects, reread, solutions, tags, drafts, levels,
+    accept, each only while it is a step here). "all" (wave EW15 S4, one press) is every step there is."""
+    if steps == "all":
+        return list(STEPS)
     if not isinstance(steps, list) or not steps or not all(isinstance(s, str) for s in steps):
-        raise ValueError(f"Give the steps as a list of {', '.join(STEPS)}.")
+        raise ValueError(f"Give the steps as \"all\" or a list of {', '.join(STEPS)}.")
     bad = [s for s in steps if s not in STEPS]
     if bad:
         raise ValueError(f"Not a step: {bad[0][:40]}.")
@@ -718,10 +725,12 @@ class PrepJob:
 
     def start(self, store: Store, steps: list[str], *, subjects: list[dict], use_model: bool, model: Model,
               manifest: Optional[dict], counts: Callable[[], dict], busy: Callable[[], bool] = lambda: False,
-              every_paper: bool = False) -> dict:
-        """`subjects` are the subjects to work on (all of his when he named none, with `every_paper` true so the reread
-        step takes papers without a subject too); `counts` gives R-65's counts; `busy` says the paper desk or OCR reads.
-        Nothing runs until the counts before are taken."""
+              every_paper: bool = False, all_subjects: Optional[list[dict]] = None) -> dict:
+        """`subjects` are the subjects to work on (his focus, R-88, when he named none and has one; else all of his, with
+        `every_paper` true so the reread step takes papers without a subject too); `all_subjects` are every subject of
+        his, the candidates the subjects step chooses among (a paper of a subject outside the focus must not be given
+        a focus subject because its own was not offered); `counts` gives R-65's counts; `busy` says the paper desk or
+        OCR reads. Nothing runs until the counts before are taken."""
         steps = check_steps(steps)
         with self._lock:
             if self._job and self._job["status"] == "running":
@@ -739,7 +748,7 @@ class PrepJob:
                          "subjects": [str(s["id"]).lower() for s in subjects], "model": md.name if md.mode != "off" else "",
                          "error": None}
             ctx = {"store": store, "subjects": subjects, "model": md, "manifest": manifest, "counts": counts, "busy": busy,
-                   "every_paper": every_paper}
+                   "every_paper": every_paper, "all_subjects": all_subjects if all_subjects is not None else subjects}
             self._thread = threading.Thread(target=self._run, args=(steps, ctx), daemon=True, name="pyq-prep")
             self._thread.start()
             return json.loads(json.dumps(self._job))
@@ -804,11 +813,23 @@ class PrepJob:
             except Exception:
                 pass
 
+    def _step_shelve(self, ctx: dict) -> bool:
+        from . import shelve                               # shelve imports assign, which imports this module
+        st = ctx["store"]
+        self._set(unit="papers", total=0)
+        r = shelve.shelve(st, ctx["manifest"], True)
+        self._set(total=len(r["papers"]), done=len(r["papers"]))
+        if r.get("no_manifest") is not None:
+            self._note("No Classroom sync on file, so no paper was shelved." if not r["no_manifest"]
+                       else "The Classroom manifest could not be read, so no paper was shelved or unshelved.")
+        self._result("shelve", {k: r[k] for k in ("shelved", "unshelved", "standing", "questions", "by_course")})
+        return False
+
     def _step_subjects(self, ctx: dict) -> bool:
         from . import assign
         st = ctx["store"]
         self._set(unit="papers", total=sum(1 for p in st.list_papers() if not p.get("subject")))
-        r = assign.propose(st, ctx["subjects"], ctx["manifest"], apply=True, use_model=ctx["model"].mode != "off",
+        r = assign.propose(st, ctx["all_subjects"], ctx["manifest"], apply=True, use_model=ctx["model"].mode != "off",
                            model=ctx["model"], stop=self._stop.is_set, progress=self._tick)
         k = r["counts"]
         if k["model_failed"]:
@@ -892,6 +913,29 @@ class PrepJob:
         self._result("tags", res)
         return cut
 
+    def _step_drafts(self, ctx: dict) -> bool:
+        """EW15 S3: up to 3 questions drafted from his notes for each short topic of the run's subjects, one model call
+        a topic, at most draft_fill.DEFAULT_CALLS calls; they stand unchecked only when the drafts policy (R-89) is on.
+        With the run's model off nothing is asked. Another model job drafting (R-50) is a note, not a failed run."""
+        from . import draft_fill                           # draft_fill reads drafts.py, which this module need not load
+        self._set(unit="topics", total=0)
+        try:
+            r = draft_fill.fill(ctx["store"], ctx["subjects"], apply=True, model=ctx["model"], busy=ctx["busy"],
+                                stop=self._stop.is_set, progress=self._tick, total=lambda n: self._set(total=n))
+        except api.Busy as e:
+            self._note(str(e), 1)
+            self._result("drafts", {"busy": True})
+            return False
+        if not r["model_on"]:
+            self._note("Drafting is planned: the model is off for this run, so nothing was drafted.")
+        if r["failed"]:
+            self._note(f"The model did not answer for {_plural(r['failed'], 'topic', 'topics')} of drafts.", r["failed"])
+        note = draft_fill.claude_note(r)
+        if note:
+            self._note(note.strip())
+        self._result("drafts", {k: r[k] for k in draft_fill.COUNTS + ("model",)})
+        return bool(r["stopped"])
+
     def _step_levels(self, ctx: dict) -> bool:
         from . import levels                               # levels imports this module; the import waits for the step
         st, md = ctx["store"], ctx["model"]
@@ -940,3 +984,59 @@ class PrepJob:
             self._tick(1)
         self._result("accept", {"on": True, "accepted": total, "unmarked": unmarked})
         return False
+
+
+STEPS = tuple(s for s in ORDER if callable(getattr(PrepJob, f"_step_{s}", None)))
+
+
+# ------------------------------------------------------------------ R-73 one sentence a finished step (wave EW15 S4)
+def _sum(by_subject: dict, key: str) -> int:
+    return sum(int((r or {}).get(key) or 0) for r in (by_subject or {}).values())
+
+
+def sentence_of(step: str, r: dict) -> str:
+    """One plain sentence from the counts the step itself wrote to the job's results. A step this module does not
+    know (one added on another branch) may give its own `sentence`; else it says only that it finished."""
+    r = r or {}
+    if isinstance(r.get("sentence"), str) and r["sentence"].strip():
+        return r["sentence"].strip()[:300]
+    if step == "shelve":
+        n = int(r.get("standing") or 0)
+        return (f"Shelved {_plural(r.get('shelved', 0), 'paper', 'papers')} of a course of an earlier term and brought back "
+                f"{r.get('unshelved', 0)}; {_plural(n, 'paper', 'papers')} with "
+                f"{_plural(r.get('questions', 0), 'question', 'questions')} {'stands' if n == 1 else 'stand'} shelved.")
+    if step == "subjects":
+        found = sum(int(r.get(k) or 0) for k in ("course", "code", "name"))
+        return (f"Gave a subject to {_plural(found, 'paper', 'papers')} by rule ({r.get('course', 0)} by course, "
+                f"{r.get('code', 0)} by code, {r.get('name', 0)} by name); the model suggested one for {r.get('model', 0)}; "
+                f"{r.get('none', 0)} still without one.")
+    if step == "reread":
+        return (f"Read {_plural(r.get('papers', 0), 'paper', 'papers')} again: {r.get('changed', 0)} changed, "
+                f"{r.get('failed', 0)} could not be read.")
+    if step == "solutions":
+        n = int(r.get("split_by_rule") or 0) + int(r.get("split_by_model") or 0)
+        return (f"Split {n} of {_plural(r.get('items', 0), 'item', 'items')} of solution sheets ({r.get('split_by_rule', 0)} "
+                f"by rule, {r.get('split_by_model', 0)} by the model) and wrote {r.get('written', 0)} as pending questions.")
+    if step in ("tags", "levels"):
+        what = "a topic" if step == "tags" else "a level"
+        return (f"Gave {what} to {_plural(_sum(r, 'rule'), 'question', 'questions')} by rule and {_sum(r, 'model')} by the "
+                f"model in {_plural(len(r), 'subject', 'subjects')}; {_sum(r, 'left')} still without one.")
+    if step == "drafts":
+        if r.get("busy"):
+            return "Another model job was running, so nothing was drafted."
+        return (f"Drafted {_plural(r.get('drafted', 0), 'question', 'questions')} from your notes for "
+                f"{_plural(r.get('topics_short', 0), 'topic', 'topics')} short of questions; {r.get('accepted', 0)} stand "
+                f"unchecked, {r.get('no_passage', 0)} topics had no passage in your notes.")
+    if step == "accept":
+        if not r.get("on"):
+            return "Acceptance by rule is off, so nothing was accepted."
+        return f"Accepted {_plural(r.get('accepted', 0), 'question', 'questions')} by rule; the rest wait for you."
+    return f"The step {step} finished."
+
+
+def sentences(job: Optional[dict]) -> list[dict]:
+    """[{step, sentence}] for each step of the run that wrote its counts (finished, or cut after them), in run order."""
+    if not job:
+        return []
+    res = job.get("results") or {}
+    return [{"step": s, "sentence": sentence_of(s, res[s])} for s in job.get("steps") or [] if s in res]

@@ -22,6 +22,12 @@ is not evidence, an untagged one has no topic); the untagged accepted ones are c
 counted questions, spec 20.7.9, assumptions to tune) is a flag, not a gate: below it the numbers
 are still returned, with `provisional` true and what is still needed in `floor`.
 
+A question the model drafted from his notes (origin "model-draft", wave EW15 S3) was never set either. It is listed under
+its topic (`questions`) and counted in `drafted` per topic and `n_drafted` overall, and nothing else: it adds nothing to
+N (the per-subject Drafts paper is not one of the N), to a k, to the years, pairs, families, quiet topics, the marks
+weight, the assumed marks or the floor, and the sentence says it was written by the model from his notes, not checked,
+and counts in no paper. A question he flagged wrong (`flag: "wrong"`, R-07) is left out of everything.
+
 No clock is read: years_since is measured from the newest paper's year, so the same files give the
 same answer on any day (the gate compares two runs).
 """
@@ -37,7 +43,8 @@ from .families import Family, find_families
 from .roles import counts_as_question
 from .schema import FLOOR_PAPERS, FLOOR_QUESTIONS, PaperMeta, Question
 
-PAIR_MIN_PAPERS = 4        # fewer papers than this: a pair of topics is chance co-occurrence, not a pattern
+DRAFT_ORIGIN = "model-draft"
+PAIR_MIN_PAPERS = 4       # fewer papers than this: a pair of topics is chance co-occurrence, not a pattern
 PAIR_MIN_SHARED = 3        # a pair is listed only when it shares at least this many papers
 QUIET_R = 3
 
@@ -94,13 +101,19 @@ def _evidence(qs: list[Question], papers: list[PaperMeta]) -> tuple[list[Questio
     topics or the marks weight, and no sentence claims a paper for its questions. Returns (questions, papers, ids of the solution sheets)."""
     sheets = {p.get("id") for p in papers if p.get("role") == "solution"}
     by_id = {p.get("id"): p for p in papers}
-    keep = [q for q in qs if q.get("not_question") is not True
+    # a question he flagged wrong (R-07, wave EW15) is evidence of nothing and must stand on no sheet
+    keep = [q for q in qs if q.get("not_question") is not True and q.get("flag") != "wrong"
             and (q.get("paper_id") not in sheets or counts_as_question(q, by_id.get(q.get("paper_id"))))]
     return keep, [p for p in papers if p.get("id") not in sheets], sheets
 
 
 def _counted(qs: list[Question]) -> list[Question]:
     return [q for q in qs if q.get("status") == "accepted" and q.get("unit") is not None and q.get("topic")]
+
+
+def is_draft(q: Question) -> bool:
+    """A question the model wrote from his notes (drafts.py, draft_fill.py): never a question that was set in a paper."""
+    return q.get("origin") == DRAFT_ORIGIN
 
 
 def _key(q: Question) -> str:
@@ -113,7 +126,8 @@ def _ordered(papers: list[PaperMeta]) -> list[PaperMeta]:
 
 
 def _with_accepted(qs: list[Question], papers: list[PaperMeta]) -> list[PaperMeta]:
-    have = {q.get("paper_id") for q in qs if q.get("status") == "accepted"}
+    # a paper that holds only drafts (the per-subject "Drafts" paper) was never set: it is not one of the N
+    have = {q.get("paper_id") for q in qs if q.get("status") == "accepted" and not is_draft(q)}
     return [p for p in papers if p.get("id") in have]
 
 
@@ -124,7 +138,7 @@ def quiet_topics(qs: list[Question], papers: list[PaperMeta], r: int = QUIET_R) 
     seen_before, seen_recent = set(), set()
     ids = {p["id"] for p in on_file}
     for q in _counted(qs):
-        if q.get("paper_id") not in ids:
+        if q.get("paper_id") not in ids or is_draft(q):
             continue
         (seen_recent if q["paper_id"] in recent else seen_before).add(_key(q))
     return sorted(seen_before - seen_recent)
@@ -140,9 +154,13 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
     on_file = _ordered(_with_accepted(qs, papers))
     ids = {p["id"] for p in on_file}
     N = len(on_file)                                       # papers only: a solution sheet is never one of the N
-    # counted questions: those of the papers on file, and those split out of solution sheets (EW14 W4)
-    counted = [q for q in _counted(qs) if q.get("paper_id") in ids or q.get("paper_id") in sheets]
-    accepted_all = [q for q in qs if q.get("status") == "accepted" and (q.get("paper_id") in ids or q.get("paper_id") in sheets)]
+    # counted questions: those of the papers on file, and those split out of solution sheets (EW14 W4). A draft (EW15)
+    # is listed under its topic and counted in `drafted`, never here: it adds nothing to N, k, years, pairs, families,
+    # the quiet topics, the marks weight or the floor, because no paper ever set it
+    drafted = [q for q in _counted(qs) if is_draft(q)]
+    counted = [q for q in _counted(qs) if not is_draft(q) and (q.get("paper_id") in ids or q.get("paper_id") in sheets)]
+    accepted_all = [q for q in qs if q.get("status") == "accepted" and not is_draft(q)
+                    and (q.get("paper_id") in ids or q.get("paper_id") in sheets)]
     n_from_sheets = sum(1 for q in counted if q.get("paper_id") in sheets)
     years = {p["id"]: p.get("year") for p in on_file}
     newest = max((y for y in years.values() if y is not None), default=None)
@@ -163,11 +181,17 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
         totals[p["id"]] = float(t) if t else sum(_m(q) for q in accepted_all if q["paper_id"] == p["id"])
 
     by_topic: dict[str, list[Question]] = {}
+    drafts_of: dict[str, list[Question]] = {}
     for q in counted:
         by_topic.setdefault(_key(q), []).append(q)
+    for q in drafted:
+        drafts_of.setdefault(_key(q), []).append(q)
+        by_topic.setdefault(_key(q), [])
     topics: list[TopicCount] = []
     paper_sets: dict[str, set] = {}
     for key, rows in by_topic.items():
+        mine = drafts_of.get(key, [])
+        first = rows[0] if rows else mine[0]
         in_papers = sorted({q["paper_id"] for q in rows if q["paper_id"] in ids})       # k: papers set, never a sheet
         paper_sets[key] = set(in_papers)
         weights = []
@@ -178,18 +202,20 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
         dated = [years[pid] for pid in in_papers if years.get(pid) is not None]
         last = max(dated) if dated else None
         n_printed = sum(1 for q in rows if q.get("marks"))
-        basis = "printed" if n_printed == len(rows) else "assumed" if n_printed == 0 else "mixed"
-        marks = [_m(q) for q in rows]
+        basis = "printed" if rows and n_printed == len(rows) else "assumed" if n_printed == 0 else "mixed"
+        # a topic only drafts stand in is weighed by the drafts' own marks, which are assumed (draft_fill.py says how)
+        marks = [_m(q) for q in rows] if rows else [float(q["marks"]) for q in mine if q.get("marks")]
         topics.append({
-            "key": key, "unit": rows[0]["unit"], "topic": str(rows[0]["topic"]), "k": len(in_papers), "n": N,
+            "key": key, "unit": first["unit"], "topic": str(first["topic"]), "k": len(in_papers), "n": N,
             "low": round(lo, 4), "high": round(hi, 4), "last_year": last,
             "years_since": (newest - last) if (last is not None and newest is not None) else None,
             "marks_weight": ({"mean": round(sum(weights) / len(weights), 4), "min": round(min(weights), 4), "max": round(max(weights), 4)}
                              if weights else {"mean": None, "min": None, "max": None}),
             "typical_marks": float(median(marks)) if marks else None,
             "marks_basis": basis, "assumed_marks": None if basis == "printed" else assumed,
-            "questions": sorted(q["id"] for q in rows),
-            "from_solutions": sum(1 for q in rows if q["paper_id"] in sheets)})
+            "questions": sorted(q["id"] for q in rows + mine),
+            "from_solutions": sum(1 for q in rows if q["paper_id"] in sheets),
+            "drafted": len(mine)})
     topics.sort(key=lambda t: (-t["k"], t["unit"], t["topic"]))
 
     pairs = []
@@ -205,18 +231,23 @@ def compute_patterns(qs: list[Question], papers: list[PaperMeta], floor_papers: 
     need_p, need_q = max(0, floor_papers - N), max(0, floor_questions - len(counted))
     return {
         "n_papers": N, "n_questions": len(counted), "n_untagged": len(accepted_all) - len(counted),
-        "n_from_solutions": n_from_sheets,
+        "n_from_solutions": n_from_sheets, "n_drafted": len(drafted),
         "papers": [{"id": p["id"], "year": p.get("year"), "title": str(p.get("title") or "")} for p in on_file],
         "topics": topics, "pairs": pairs, "quiet": quiet, "families": fams,
-        "sentence": _sentence(N, len(counted), topics, quiet, fams, n_from_sheets),
+        "sentence": _sentence(N, len(counted), topics, quiet, fams, n_from_sheets, len(drafted)),
         "floor": {"papers": floor_papers, "questions": floor_questions, "papers_needed": need_p, "questions_needed": need_q},
         "provisional": bool(need_p or need_q)}
 
 
-def _sentence(n_papers: int, n_q: int, topics: list[TopicCount], quiet: dict, fams: list[Family], n_sol: int = 0) -> str:
+def _sentence(n_papers: int, n_q: int, topics: list[TopicCount], quiet: dict, fams: list[Family], n_sol: int = 0,
+              n_drafted: int = 0) -> str:
     # questions read out of solution sheets are said apart: they are counted questions, never a paper that set a topic
     sol = (f" {_plural(n_sol, 'counted question was', 'counted questions were')} read out of solution sheets and "
            f"{'counts' if n_sol == 1 else 'count'} in no paper.") if n_sol else ""
+    # and drafts the same way: what they are, in the words every screen uses, and that no paper set them
+    if n_drafted:
+        sol += (f" {_plural(n_drafted, 'question was', 'questions were')} written by the model from your notes, not "
+                f"checked, and {'counts' if n_drafted == 1 else 'count'} in no paper.")
     if not topics:
         return "No accepted question carries a topic yet."
     top = topics[0]

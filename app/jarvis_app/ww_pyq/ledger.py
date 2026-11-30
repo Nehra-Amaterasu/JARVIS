@@ -27,6 +27,9 @@ Where each number comes from, so it can be redone by hand:
     a mark outside 0..max or not a finite number is left out and reported). minutes is the sum of the minutes he typed,
     null when no row of the topic has any. A row carries `level` when its stored mark does (stamped since wave EW14
     with the level the question had when marked), so ladder.rows_for_topic counts it at that level.
+  - a marks row for a question the model drafted and nobody checked (origin "model-draft", unchecked true; wave EW15)
+    carries `unchecked: true` (mark_unchecked, from the questions in hand; sheet_rows also reads it off a sheet item
+    that says so), and each item counts them in `unchecked_attempts`: a low mark there may be a wrong question.
   - a hole is a count of zero (no_notes, no_past_question, never_practised) or `got` under half of `max` over at least
     2 attempts (under_half): one mark under half is one bad evening, two are a pattern he can see.
 The pace (R-62) is plain division on his own log: over the last 7 days with a mark (fewer when fewer exist), the
@@ -108,7 +111,7 @@ def sheet_rows(sheets: Iterable[dict], subject: str) -> tuple[list[dict], list[d
         for it in sh.get("items") or []:
             if isinstance(it, dict) and isinstance(it.get("question_id"), str):
                 key = it.get("topic_key") or ww_generator.topic_key(it.get("unit"), str(it.get("topic") or ""))
-                keys[it["question_id"]] = (str(key), _num(it.get("marks")))
+                keys[it["question_id"]] = (str(key), _num(it.get("marks")), it.get("unchecked") is True)
         last: dict[str, dict] = {}
         for m in sh.get("marks") or []:
             qid = m.get("question_id") if isinstance(m, dict) else None
@@ -129,6 +132,8 @@ def sheet_rows(sheets: Iterable[dict], subject: str) -> tuple[list[dict], list[d
                    "topic_key": keys[qid][0], "got": got, "max": mx, "minutes": _num(m.get("minutes"))}
             if "level" in m:                       # stamped since EW14; an older mark has no key and counts at today's level
                 row["level"] = m["level"]
+            if keys[qid][2]:                       # the sheet item says its question was drafted and not checked (EW15)
+                row["unchecked"] = True
             # a second mark for the same question replaces the first (R-58): the later one stands
             if qid not in last or str(row["at"]) >= str(last[qid]["at"]):
                 last[qid] = row
@@ -174,6 +179,19 @@ def paper_rows(attempts: Iterable[dict], papers: dict, subject: str) -> tuple[li
         last[(pid, str(a["question_id"]), day)] = row
     rows.extend(last.values())
     return rows, skipped
+
+
+def unchecked_ids(questions: Iterable[dict]) -> set:
+    """The ids of the questions the model drafted and nobody checked (wave EW15 S3), from questions already in hand."""
+    return {q["id"] for q in questions if q.get("origin") == patterns.DRAFT_ORIGIN and q.get("unchecked") is True}
+
+
+def mark_unchecked(rows: Iterable[dict], questions: Iterable[dict]) -> list[dict]:
+    """The rows, each one for a drafted, unchecked question carrying `unchecked: true`: a low mark on it may be a wrong
+    question, not a wrong answer, and the screen must be able to tell them apart. No store read: the caller passes the
+    questions it already holds (R-60 has them for the ledger)."""
+    ids = unchecked_ids(questions)
+    return [{**r, "unchecked": True} if r.get("question_id") in ids else r for r in rows]
 
 
 def newest_first(rows: Iterable[dict]) -> list[dict]:
@@ -224,6 +242,7 @@ def build_ledger(topics: list[dict], questions: list[dict], papers: list[dict], 
     read."""
     if sources_by_topic is None:
         sources_by_topic = note_sources(notes, topics, unit_titles)
+    rows = mark_unchecked(rows, questions)
     past = [q for q in questions if q.get("origin") != "model-draft"]
     ps = patterns.compute_patterns(past, papers)
     by_topic = {t["key"]: t for t in ps["topics"]}
@@ -245,6 +264,7 @@ def build_ledger(topics: list[dict], questions: list[dict], papers: list[dict], 
                 "notes": len(sources), "past_questions": len(qids), "past_marks": sum(qmarks.get(q, 0.0) for q in qids),
                 "papers_seen": int(pt.get("k") or 0), "families": len({fam_of.get(q, q) for q in qids}),
                 "attempts": len(mine), "got": sum(r["got"] for r in mine), "max": sum(r["max"] for r in mine),
+                "unchecked_attempts": sum(1 for r in mine if r.get("unchecked")),
                 "minutes": sum(mins) if mins else None,
                 "last_practised": max((day_of(r["at"]) for r in mine), default=None),
                 # the rows behind two of the counts, so the screen can open them (R-61 opens the marks)

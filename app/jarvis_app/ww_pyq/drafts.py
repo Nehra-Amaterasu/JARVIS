@@ -4,6 +4,8 @@
     draft_from_notes(store, ...)                  asks the model, checks every draft, stores them pending
     list_drafts(store, subject, status)           what is stored
     decide(store, draft_id, changes)              accept (makes one question) or reject
+    ask_model(...) / new_draft(...)               the one model call and the one draft record, shared with draft_fill.py (EW15 S3)
+    drafts_paper(store, subject, papers)          the per-subject paper "Drafts" every accepted draft stands on
 
 The model drafts and nothing more. It is asked for questions on passages of his own notes; what comes back is checked
 (ww_counsel validates the shape and refuses an answer, a grade or a number of marks it made up) and stored as PENDING.
@@ -32,7 +34,8 @@ MAX_TEXT = 600              # a draft is one question, not an essay
 COPY_AT = 0.7               # share of a draft's 5-word runs found in the notes at which it is a copy
 MAX_PER_SUBJECT = 500
 DRAFTS_TITLE = "Drafts"
-SOURCE_NOTE = "drafted by the local model, accepted by you"
+SOURCE_NOTE = "drafted by the local model, accepted by you"          # the note of a Drafts paper made before EW15
+DRAFTS_NOTE = "drafted by the model from your notes; each question says who accepted it"
 _ID = re.compile(r"^d-[0-9a-f]{12}$")
 _SUBJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 _STOP = {"the", "and", "for", "with", "from", "that", "this", "are", "was", "its", "into", "using", "use", "of", "to", "in", "on", "a", "an"}
@@ -112,6 +115,35 @@ def copied(text: str, passage: str) -> float:
     return round(len(a & families.shingles(families.normalise(passage))) / len(a), 3)
 
 
+def level_words(level: Optional[int]) -> str:
+    """The level line the prompt gets: the same five words levels.py and level_pick.md use, or "any"."""
+    names = {1: "recall (define, state, list, name)", 2: "concept (explain, why, compare, derive, prove)",
+             3: "numerical (a quantity asked for with given values)",
+             4: "combined (a numerical part and an explain, justify or design part in one question)",
+             5: "case (a described situation, system or product to analyse or design for)"}
+    return f"{level}, {names[level]}" if level in names else "any"
+
+
+def ask_model(*, topic: str, count: int, marks: Optional[float], text: str, provider: Optional[Callable],
+              provider_name: str, level: Optional[int] = None) -> dict:
+    """One call of the R-50 task and its checker. The caller holds `_busy`. Returns the counsel answer
+    ({"status": "ok", "questions": [...]} or another status); nothing is stored here."""
+    return ww_counsel.counsel("question_drafts", {"topic": topic, "count": count, "marks": f"{marks:g}" if marks else "not given",
+                                                  "level": level_words(level), "passages": text}, provider, provider_name)
+
+
+def new_draft(*, subject: str, unit: Optional[int], topic: str, text: str, marks: Optional[float], sources: list[dict],
+              passage: str, now: str, **extra) -> dict:
+    """One draft record as R-50 stores it: pending, or rejected as a copy of the notes with the reason."""
+    sim = copied(text, passage)
+    d = {"id": f"d-{uuid.uuid4().hex[:12]}", "subject": subject, "unit": unit, "topic": topic, "text": text, "marks": marks,
+         "status": "rejected" if sim >= COPY_AT else "pending", "origin": "model-draft", "sources": sources,
+         "checks": {"copied": sim >= COPY_AT, "similarity": sim}, "made": now, **extra}
+    if sim >= COPY_AT:
+        d["reason"] = f"A copy of the notes ({sim:.2f} of its wording stands there), not a new question."
+    return d
+
+
 def draft_from_notes(store, *, subject: str, topic: str, unit: Optional[int], unit_title: str = "", count: int = 3,
                      marks: Optional[float] = None, notes: list[dict], provider: Optional[Callable] = None,
                      ocr_running: Callable[[], bool] = lambda: False) -> dict:
@@ -130,8 +162,8 @@ def draft_from_notes(store, *, subject: str, topic: str, unit: Optional[int], un
     if not _busy.acquire(blocking=False):
         raise api.Busy("The model is already drafting; wait for it.")
     try:
-        r = ww_counsel.counsel("question_drafts", {"topic": topic, "count": count, "marks": f"{marks:g}" if marks else "not given",
-                                                   "passages": text}, provider, "given" if provider else "local")
+        r = ask_model(topic=topic, count=count, marks=marks, text=text, provider=provider,
+                      provider_name="given" if provider else "local")
     finally:
         _busy.release()
     if r["status"] == "no_model":
@@ -148,12 +180,7 @@ def draft_from_notes(store, *, subject: str, topic: str, unit: Optional[int], un
             if norm in have:
                 continue                                   # the same draft twice is one draft
             have.add(norm)
-            sim = copied(q, text)
-            d = {"id": f"d-{uuid.uuid4().hex[:12]}", "subject": subject, "unit": unit, "topic": topic, "text": q, "marks": marks,
-                 "status": "rejected" if sim >= COPY_AT else "pending", "origin": "model-draft", "sources": sources,
-                 "checks": {"copied": sim >= COPY_AT, "similarity": sim}, "made": now}
-            if sim >= COPY_AT:
-                d["reason"] = f"A copy of the notes ({sim:.2f} of its wording stands there), not a new question."
+            d = new_draft(subject=subject, unit=unit, topic=topic, text=q, marks=marks, sources=sources, passage=text, now=now)
             rows.append(d)
             made.append(d)
         _save(store, subject, rows)
@@ -165,12 +192,24 @@ def draft_from_notes(store, *, subject: str, topic: str, unit: Optional[int], un
     return {"state": "live", "reason": reason, "items": made}
 
 
-def _drafts_paper(store, subject: str) -> str:
-    for p in store.list_papers(subject):
-        if p.get("kind") == "hand" and p.get("title") == DRAFTS_TITLE and p.get("source_note") == SOURCE_NOTE:
+def is_drafts_paper(p: dict) -> bool:
+    return p.get("kind") == "hand" and p.get("title") == DRAFTS_TITLE and p.get("source_note") in (SOURCE_NOTE, DRAFTS_NOTE)
+
+
+def drafts_paper(store, subject: str, papers: Optional[list[dict]] = None) -> str:
+    """The one paper per subject that holds accepted drafts, by hand (R-52) or by the policy (R-89). `papers` is the
+    subject's papers when the caller has read them already. A paper made before EW15 said "accepted by you"; once the
+    policy can accept onto it that is no longer true of every question, so its note becomes DRAFTS_NOTE."""
+    for p in papers if papers is not None else store.list_papers(subject):
+        if p.get("subject") == subject and is_drafts_paper(p):
+            if p.get("source_note") != DRAFTS_NOTE:
+                store.update_paper(p["id"], {"source_note": DRAFTS_NOTE})
             return p["id"]
     return store.add_paper({"kind": "hand", "method": "typed", "title": DRAFTS_TITLE, "subject": subject, "exam_kind": "other",
-                            "year": None, "pages": 0, "faults": [], "source_note": SOURCE_NOTE})
+                            "year": None, "pages": 0, "faults": [], "source_note": DRAFTS_NOTE})
+
+
+_drafts_paper = drafts_paper
 
 
 def decide(store, draft_id: str, changes: dict, topic_ok: Callable[[Optional[int], str], bool] = lambda u, t: True) -> dict:

@@ -60,7 +60,10 @@ def practise_next(patterns: PatternSet, proficiency: dict[str, float], gap_minut
     for t in patterns.get("topics") or []:
         mw = (t.get("marks_weight") or {}).get("mean")
         typical = t.get("typical_marks")
-        if len(t.get("questions") or []) < MIN_QUESTIONS or mw is None or not typical or typical <= 0 or not t.get("n"):
+        # questions a paper set, not the model's drafts listed with them (patterns `drafted`, wave EW15): two drafts
+        # beside one real question made a counted topic "set in 1 of 1 papers" (review, 30 Nov)
+        real = len(t.get("questions") or []) - int(t.get("drafted") or 0)
+        if real < MIN_QUESTIONS or mw is None or not typical or typical <= 0 or not t.get("n"):
             continue
         n_att = int(attempts.get(t["key"], 0))
         measured = n_att >= MIN_ATTEMPTS and t["key"] in proficiency

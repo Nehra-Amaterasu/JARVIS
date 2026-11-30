@@ -11,6 +11,8 @@
     POST   /api/mission/pyq/prep/levels            R-75 {subject, apply?, use_model?, limit?} a level 1 to 5 on each question: rule first, then the model in batches of 20
     POST   /api/mission/pyq/prep/solutions         R-86 {paper?, subject?, apply?, use_model?, limit?} the question part of each solution-sheet item, split at its answer marker
     POST   /api/mission/pyq/prep/shelve            R-87 {apply?} papers of courses of an earlier term shelved by rule: {shelved, unshelved, by_course: [{course, papers, questions}]}
+    POST   /api/mission/pyq/prep/settle            R-92 {subject?, apply?} the waiting questions settled by rule, none left for him: {taken, marks_not_read, marks_not_printed, brought_back, aside, waits, applied}
+    POST   /api/mission/pyq/prep/settle/undo       R-93 {subject?} what the rule settled and he has not touched goes back to waiting: {returned}
     POST   /api/mission/pyq/prep/run               R-72 {steps: "all" or [shelve|subjects|reread|solutions|tags|drafts|levels|accept], subjects?, use_model?} the steps in one background job
     GET    /api/mission/pyq/prep/run               R-73 {status, step, done, total, counts_before, counts_now, seconds, failures, sentences} of that job
     DELETE /api/mission/pyq/prep/run               R-74 stops it after the batch or paper in hand
@@ -40,18 +42,27 @@ R-75 (wave EW13) and R-86 (wave EW14) answer `planned` when the model was asked 
 part still runs. When the provider is Claude, R-86 says that the items' text left this PC.
 A failed model batch is counted in `failures` and leaves its questions as they were; R-74 stops after the batch or the
 paper in hand, so no paper is half replaced.
+
+R-92 and R-93 (wave EW16 S1, ww_pyq/settle.py): he will not review a list (30 Nov), so the rule settles the desk. A
+waiting question R-70 would take is accepted; one that lacks only its marks is accepted with marks_source "not read";
+one that lacks a unit and topic or a subject waits for the step that gives one (`waits`), not for him; anything else
+is set aside (status rejected by "rule", `settled: "aside"`, `set_aside` the reason in R-06's words). A model draft is
+not touched. With no subject every subject is settled; apply false writes nothing. Both are 409 while a run goes.
 """
 from __future__ import annotations
+
+from typing import Optional
 
 from fastapi import Body, FastAPI, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from .ww_pyq import api, assign, focus, levels, prep, settings, shelve, solutions
+from .ww_pyq import api, assign, focus, levels, prep, settings, settle, shelve, solutions
 from .ww_pyq import store as store_mod
 
 SOURCE = "your papers on file"
 SOURCE_RUN = "the preparation run on this PC"
 SOURCE_SHELVE = "rule on your Classroom courses: a course with no subject is of an earlier term"
+SOURCE_SETTLE = "rule: what R-70 would take, or lacks only its marks, stands; what is not a question a paper set is set aside"
 
 
 def _store():
@@ -382,6 +393,37 @@ def register(app: FastAPI, svc, bus) -> None:
         return await run_in_threadpool(api.guard, work)
 
     # ------------------------------------------------------------------ R-72 to R-74
+    # ------------------------------------------------------------------ R-92, R-93 the desk settled by rule
+    def settle_subject(body: dict) -> Optional[str]:
+        name = body.get("subject")
+        return None if name in (None, "") else str(subject_of(name)["id"]).lower()
+
+    @app.post("/api/mission/pyq/prep/settle")
+    async def prep_settle(body: dict = Body(default={})):
+        def work():
+            b = _keys(body or {}, {"subject", "apply"})
+            sid, apply = settle_subject(b), _flag(b, "apply")
+            if apply:
+                not_while_running()
+            before = counts()
+            r = settle.settle(_store(), sid, apply)
+            after = counts() if apply else before
+            return api.ok("live", settle.sentence(r), SOURCE_SETTLE, **r, counts=after, before=before)
+        return await run_in_threadpool(api.guard, work)
+
+    @app.post("/api/mission/pyq/prep/settle/undo")
+    async def prep_settle_undo(body: dict = Body(default={})):
+        def work():
+            sid = settle_subject(_keys(body or {}, {"subject"}))
+            not_while_running()
+            before = counts()
+            r = settle.undo(_store(), sid)
+            n = r["returned"]
+            return api.ok("live", f"Returned {_plural(n, 'question', 'questions')} the rule had settled to waiting."
+                          if n else "Nothing the rule settled is left to return.", SOURCE_SETTLE,
+                          returned=n, counts=counts(), before=before)
+        return await run_in_threadpool(api.guard, work)
+
     def run_answer(stopping: bool = False) -> dict:
         j = job().info()
         if j is None:

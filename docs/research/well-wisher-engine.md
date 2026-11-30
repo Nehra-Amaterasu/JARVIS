@@ -2,6 +2,41 @@
 
 The running research file of the engine lane (the Python side of Well Wisher). Newest section on top. The plan it serves is `docs/design/well-wisher-engine-plan.md`; the screens are the UI lane's (`docs/research/product-design-overhaul.md`).
 
+## 2026-11-30: studying without a review (wave EW15) on the real store
+
+**Question.** The owner will not review hundreds of questions before 8 Dec. Can a rule take the noise away and can his own notes supply practice questions for the subjects that have almost no papers?
+
+**Found before building (read-only).** Every one of the 89 desk papers is a Classroom file (same sha256). The 47 without a subject all sit in courses of earlier terms. Three of the eight subjects he named hold 17 to 24 note files against 0 to 3 papers.
+
+**Review before the push.** One reviewer (Opus, medium) blocked the first merge with 7 findings, all fixed and tested: drafts could make a topic "set in 1 of 1 papers"; a topic a paper did set could print "no paper set this topic"; assumed marks printed as printed marks and the printed sheet had no label on a draft; the switch turned off during a run did not stop it; a draft he edited stayed "unchecked" and could be sent back; an unreadable drafts file would have been rewritten; a flagged draft sent back held its topic. Two low findings stay open: shelving writes one paper at a time (a re-run repairs it), and the drafts write parses question files once a subject. Full suite after the fixes: 3,260 passed, 16 skipped in 9.5 min. Main: 09f7084.
+
+**Run on the real store** (backup `before-ew15-20261130-125645`; Claude Haiku through the command-line tool, 8 topics a subject, one call a topic).
+
+| What | Before | After |
+| --- | --- | --- |
+| Papers shelved (earlier terms, 11 courses) | 0 | 47, with 440 questions |
+| Papers without a subject on the desk | 37 | 0 |
+| Questions on the desk | 952 | 665 |
+| Accepted | 195 | 348 |
+| Topics ready for a sheet | 9 | 63 |
+
+| Subject | Topics short | With notes | Calls | Drafted and standing | Topics left |
+| --- | --- | --- | --- | --- | --- |
+| IC fabrication | 40 | 40 | 8 | 24 | 32 |
+| Control | 27 | 27 | 8 | 18 | 19 |
+| Microelectronics | 30 | 30 | 8 | 22 | 22 |
+| Digital communication | 18 | 18 | 8 | 20 | 10 |
+| Electric vehicles | 25 | 25 | 8 | 24 | 17 |
+| Network analysis | 29 | 10 | 8 (1 failed) | 21 | 2 |
+| Maths (backlog) | 41 | 0 | 0 | 0 | 0 |
+| IoT (backlog) | 27 | 26 | 8 | 24 | 18 |
+
+153 questions drafted, all standing unchecked and labelled; 56 calls, 1 failed.
+
+**What it changed.** Focus is his eight subjects; the drafts switch is on. The maths backlog has no notes on file at all and network analysis has notes for 10 of 29 topics: nothing can be drafted there until he adds material. 120 topics with notes are still undrafted (a second run takes them).
+
+**Not verified.** Nobody has read the 153 drafts: whether they are right and on syllabus is unknown. Not seen in the running app (it needs main merged into the main folder and a restart). Today's sheet was built before the focus existed, so R-55 today shows that sheet and also says its subject was passed over; the next build follows the focus.
+
 ## 2026-11-29: questions out of solution sheets on the real store, and why it gave little
 
 **Question.** Wave EW14 reads questions out of solution sheets so a subject with only solution sheets can be practised. What does it give on the real store?

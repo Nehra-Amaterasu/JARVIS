@@ -47,6 +47,11 @@ _MAX_MARKS = 1000          # a number this large is a typo, not a question
 _REPLACE_TRIES = 8         # Windows can hold a target for a few ms (antivirus, an open reader)
 _MAX_PROBLEMS = 50
 NOT_PRINTED = "not printed"  # marks_source of a question-bank question that prints no marks (ww_pyq/prep.py, R-70)
+# marks_source of a paper's question whose marks the reader did not find (ww_pyq/settle.py, R-92, wave EW16): on his
+# store 79 of 387 waiting questions lacked only their marks (30 Nov), and one of them in a batch refused the whole
+# accept. It may stand without marks as a bank's question does, and says "not read", never "not printed"
+NOT_READ = "not read"
+UNMARKED_OK = (NOT_PRINTED, NOT_READ)
 _LEVEL_SOURCES = ("none", "model", "rule", "hand")    # who set a question's level, in the order of trust (wave EW13)
 
 # keys no caller may change through update_paper / update_question: they are the record's identity
@@ -538,7 +543,7 @@ class Store:
                 raise ValueError("A level set with more trust is kept.")
         # a question without marks never reaches the bank, except one of a question bank that prints none (wave EW11:
         # his teacher's banks hold 10 to 24 questions each and none prints marks); it says so on every screen
-        if new["status"] == "accepted" and new.get("marks") is None and new.get("marks_source") != NOT_PRINTED:
+        if new["status"] == "accepted" and new.get("marks") is None and new.get("marks_source") not in UNMARKED_OK:
             raise ValueError("Give its marks first.")
         new["updated"] = _now()
         return new

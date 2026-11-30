@@ -38,7 +38,7 @@ from typing import Callable, Optional
 
 from . import next as pnext
 from .prep import ROLES, Model, ask, counts_as_question, exam_key, is_shelved, role_by_rule, role_of
-from .store import NOT_PRINTED, Store
+from .store import UNMARKED_OK, Store
 
 OPENING = 600
 FIRST_QUESTIONS = 3
@@ -245,7 +245,7 @@ def counts(store: Store, subjects: list[dict], manifest: Optional[dict], fault: 
         # questions of a bank that print no marks: accepted ones say "not printed", the rest are still pending
         "marks_not_printed": sum(1 for p in banks for q in by_pid.get(p["id"], [])
                                  if q.get("marks") is None and q.get("status") != "rejected"),
-        "accepted_unmarked": sum(1 for q in kept if q.get("status") == "accepted" and q.get("marks_source") == NOT_PRINTED),
+        "accepted_unmarked": sum(1 for q in kept if q.get("status") == "accepted" and q.get("marks_source") in UNMARKED_OK),
         # questions split out of solution sheets (R-86), so the Prepare screen can say how many came this way
         "from_solutions": len(from_sol),
         "from_solutions_accepted": sum(1 for q in from_sol if q.get("status") == "accepted"),

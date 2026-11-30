@@ -45,7 +45,7 @@ from typing import Any, Callable, Optional
 from . import api, drafts, segment, settings, tag
 from .blueprint import write_json_atomic
 from .roles import counts_as_question
-from .store import NOT_PRINTED
+from .store import UNMARKED_OK
 
 POLICY_FILE = "drafts-policy.json"     # beside prep.json (R-69); prep.set_policy rewrites that file whole, so not in it
 STAND_MIN = 3                          # fewer standing questions than this and a topic is short (plan 9.0, 30 Nov)
@@ -100,7 +100,7 @@ def stands(q: dict, paper: Optional[dict]) -> bool:
     The flag is checked here because roles.counts_as_question does not yet know it (EW15 report)."""
     return (q.get("status") == "accepted" and counts_as_question(q, paper) and q.get("not_question") is not True
             and q.get("flag") != "wrong" and bool(str(q.get("text") or "").strip())
-            and (q.get("marks") is not None or q.get("marks_source") == NOT_PRINTED))
+            and (q.get("marks") is not None or q.get("marks_source") in UNMARKED_OK))
 
 
 def _printed(q: dict) -> bool:

@@ -38,7 +38,7 @@ from typing import Any, Callable, Optional
 
 from . import ladder
 from .blueprint import write_json_atomic
-from .store import NOT_PRINTED
+from .store import UNMARKED_OK
 
 SHEETS = "sheets"
 DIR = "tonight"
@@ -224,7 +224,7 @@ def _draw(salt: str, qid: str) -> str:
 def can_stand(q: dict) -> bool:
     """Marks on file, or a question-bank question accepted with its marks not printed (wave EW11): he gives out_of
     when he marks it (R-58)."""
-    return q.get("marks") is not None or q.get("marks_source") == NOT_PRINTED
+    return q.get("marks") is not None or q.get("marks_source") in UNMARKED_OK
 
 
 def choose(picks: list[dict], accepted: dict, exclude: set, count: int, salt: str,

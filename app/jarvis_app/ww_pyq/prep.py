@@ -82,9 +82,9 @@ LONG_ITEM = 300                                  # over this with no asking, an 
 # levels (EW13, ww_pyq/levels.py) after tags, before accept; solutions (EW14 W4, ww_pyq/solutions.py) after reread,
 # because a sheet read again has new items to split, and before tags, so the split questions are tagged in the same run;
 # shelve (EW15 S1, ww_pyq/shelve.py) first, so no later step spends a model call on the 47 papers of earlier terms;
-# drafts (EW15 S3) after tags, where it finds the topics short of questions. ORDER is the one order of the job; a name
-# in it is a step only while PrepJob has its `_step_<name>` (STEPS, set below the class), so `drafts` joins when its
-# branch lands and `steps: "all"` skips it until then
+# drafts (EW15 S3, ww_pyq/draft_fill.py) after tags, so a topic's tagged questions are counted before it is called
+# short, and before levels, so the rule may level the drafts in the same run. ORDER is the one order of the job; a name
+# in it is a step only while PrepJob has its `_step_<name>` (STEPS, set below the class)
 ORDER = ("shelve", "subjects", "reread", "solutions", "tags", "drafts", "levels", "accept")
 MAX_JOB_SUBJECTS = 50
 _SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -459,7 +459,7 @@ def _topic_lines(topics: list[dict]) -> tuple[str, dict]:
 def _done(q: dict) -> bool:
     """A question whose tag is settled: set by hand, or a topic set by the rule or the model."""
     src = q.get("tag_source")
-    return src == "hand" or (src in ("rule", "model") and bool(str(q.get("topic") or "").strip()))
+    return src == "hand" or (src in ("rule", "model", "draft") and bool(str(q.get("topic") or "").strip()))
 
 
 def _held_unit(q: dict) -> Optional[int]:
@@ -913,6 +913,29 @@ class PrepJob:
         self._result("tags", res)
         return cut
 
+    def _step_drafts(self, ctx: dict) -> bool:
+        """EW15 S3: up to 3 questions drafted from his notes for each short topic of the run's subjects, one model call
+        a topic, at most draft_fill.DEFAULT_CALLS calls; they stand unchecked only when the drafts policy (R-89) is on.
+        With the run's model off nothing is asked. Another model job drafting (R-50) is a note, not a failed run."""
+        from . import draft_fill                           # draft_fill reads drafts.py, which this module need not load
+        self._set(unit="topics", total=0)
+        try:
+            r = draft_fill.fill(ctx["store"], ctx["subjects"], apply=True, model=ctx["model"], busy=ctx["busy"],
+                                stop=self._stop.is_set, progress=self._tick, total=lambda n: self._set(total=n))
+        except api.Busy as e:
+            self._note(str(e), 1)
+            self._result("drafts", {"busy": True})
+            return False
+        if not r["model_on"]:
+            self._note("Drafting is planned: the model is off for this run, so nothing was drafted.")
+        if r["failed"]:
+            self._note(f"The model did not answer for {_plural(r['failed'], 'topic', 'topics')} of drafts.", r["failed"])
+        note = draft_fill.claude_note(r)
+        if note:
+            self._note(note.strip())
+        self._result("drafts", {k: r[k] for k in draft_fill.COUNTS + ("model",)})
+        return bool(r["stopped"])
+
     def _step_levels(self, ctx: dict) -> bool:
         from . import levels                               # levels imports this module; the import waits for the step
         st, md = ctx["store"], ctx["model"]
@@ -998,6 +1021,12 @@ def sentence_of(step: str, r: dict) -> str:
         what = "a topic" if step == "tags" else "a level"
         return (f"Gave {what} to {_plural(_sum(r, 'rule'), 'question', 'questions')} by rule and {_sum(r, 'model')} by the "
                 f"model in {_plural(len(r), 'subject', 'subjects')}; {_sum(r, 'left')} still without one.")
+    if step == "drafts":
+        if r.get("busy"):
+            return "Another model job was running, so nothing was drafted."
+        return (f"Drafted {_plural(r.get('drafted', 0), 'question', 'questions')} from your notes for "
+                f"{_plural(r.get('topics_short', 0), 'topic', 'topics')} short of questions; {r.get('accepted', 0)} stand "
+                f"unchecked, {r.get('no_passage', 0)} topics had no passage in your notes.")
     if step == "accept":
         if not r.get("on"):
             return "Acceptance by rule is off, so nothing was accepted."

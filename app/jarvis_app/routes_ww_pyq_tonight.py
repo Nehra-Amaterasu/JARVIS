@@ -243,6 +243,10 @@ def register(app: FastAPI, svc, bus) -> None:
         if not accepted:
             return "waiting", f"No accepted question for {name_of(sub)} yet.", None, sub, left
         picks, _ = counted_order(st, sub, sid_subject, papers, questions)
+        # then the syllabus topics no paper on file set but which have a question (his notes' drafts): after the counted
+        # ones, with null terms
+        picks = picks + tonight.uncounted_picks(tag.topics_of(sub), ladder_routes.questions_by_topic(papers, questions),
+                                                {p.get("key") for p in picks})
         if not picks:
             return "waiting", f"No topic of {name_of(sub)} has {pnext.MIN_QUESTIONS} reviewed questions yet.", None, sub, left
         standing = standing_of(st, sid_subject, papers, questions, [p.get("key") for p in picks])

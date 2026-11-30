@@ -191,12 +191,16 @@ def register(app: FastAPI, svc, bus) -> None:
                 return s
         raise KeyError("No such subject.")
 
-    def marks_of(st, sid: str) -> tuple[list[dict], list[dict]]:
+    def marks_of(st, sid: str, unchecked: bool = False) -> tuple[list[dict], list[dict]]:
         sheets, skipped = read_sheets(st)
         a, s1 = ledger.sheet_rows(sheets, sid)
         lines, papers = read_paper_marks(st)
         b, s2 = ledger.paper_rows(lines, papers, sid)
-        return ledger.newest_first(a + b), skipped + s1 + s2
+        # an attempt on a drafted question nobody checked says so: a wrong question is not a wrong answer. Only where the
+        # caller asks (R-61): R-60 marks them inside build_ledger from the questions it already read, and a second read
+        # of every question file there broke the one-read floor (test_pyq_speed_floor)
+        rows = ledger.mark_unchecked(a + b, st.list_questions(subject=sid)) if unchecked else a + b
+        return ledger.newest_first(rows), skipped + s1 + s2
 
     # ------------------------------------------------------------------ R-60
     @app.get("/api/mission/pyq/ledger")
@@ -229,7 +233,7 @@ def register(app: FastAPI, svc, bus) -> None:
             sub = subject_of(subject)
             sid = str(sub["id"]).lower()
             lo, hi = ledger.parse_day(frm, "from"), ledger.parse_day(to, "to")
-            rows, skipped = marks_of(_store(), sid)
+            rows, skipped = marks_of(_store(), sid, unchecked=True)
             key = None
             if topic is not None and str(topic).strip():
                 want = str(topic).strip()

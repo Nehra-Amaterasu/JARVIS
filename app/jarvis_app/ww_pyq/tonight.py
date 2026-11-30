@@ -254,6 +254,30 @@ def choose(picks: list[dict], accepted: dict, exclude: set, count: int, salt: st
     return chosen
 
 
+NO_PAPER_REASON = "no paper on file set this topic; its questions are on file all the same"
+
+
+def uncounted_picks(topics: list[dict], by_topic: dict, counted: set) -> list[dict]:
+    """Picks for the syllabus topics R-17 cannot count (fewer than 3 questions, or no paper on file ever set them: a
+    topic whose only questions were drafted from his notes has k = 0 and no marks weight) but which have an accepted
+    question. They follow the counted picks, never lead them, in syllabus order with the heavier units first; every
+    counted term is null, so the sheet says nothing was counted instead of inventing a weight. Measured 30 Nov: three
+    of his eight subjects hold 17 to 24 note files against 0 to 3 papers, so without this their drafts never stood."""
+    rank = {"high": 0, "med": 1, "low": 2}
+    out = []
+    for i, t in enumerate(topics):
+        ids = [q["id"] for q in by_topic.get(t["key"]) or []]
+        if not ids or t["key"] in counted:
+            continue
+        w = {"high": 3, "med": 2, "low": 1}.get(t.get("weight", "med"), 2)
+        out.append((rank.get(t.get("weight", "med"), 1), i, {
+            "key": t["key"], "unit": t["unit"], "topic": t["topic"], "gain": None, "counted": False,
+            "terms": {"marks_weight": None, "seen_share": None, "proficiency": None, "measured": False,
+                      "minutes": None, "syllabus_weight": w},
+            "question_ids": ids, "reason": NO_PAPER_REASON}))
+    return [p for _, _, p in sorted(out, key=lambda r: (r[0], r[1]))]
+
+
 def why_of(pick: dict, days_left: Optional[int], stands: Optional[tuple] = None) -> dict:
     """The printed terms of R-17 that put this topic on the sheet, the days to the paper, and the level he stands on
     in the topic with the ladder's sentence (`stands` is ladder.stands_on's (level, sentence); None: no ladder read)."""
@@ -263,7 +287,9 @@ def why_of(pick: dict, days_left: Optional[int], stands: Optional[tuple] = None)
     # proficiency printed is the neutral default and not his own
     return {"days_left": days_left, "marks_weight": t.get("marks_weight"), "share": t.get("seen_share"),
             "proficiency": t.get("proficiency"), "measured": t.get("measured") is True,
-            "syllabus_weight": t.get("syllabus_weight"), "stands_on": level, "ladder": sentence}
+            "syllabus_weight": t.get("syllabus_weight"), "stands_on": level, "ladder": sentence,
+            # false: the topic is on the sheet from the syllabus, no paper on file set it (uncounted_picks)
+            "counted": pick.get("counted") is not False, "reason": pick.get("reason") or ""}
 
 
 def _level_of(q: dict) -> Optional[int]:
@@ -278,7 +304,10 @@ def make_sheet(sid: str, day: str, subject: str, chosen: list[tuple[dict, dict]]
         m = None if q.get("marks") is None else float(q["marks"])        # null: marks not printed, out_of comes with his mark
         items.append({"n": n, "question_id": q["id"], "marks": None if m is None else int(m) if m == int(m) else m,
                       "unit": p.get("unit"), "topic": p.get("topic") or "", "topic_key": p.get("key") or "",
-                      "level": _level_of(q)})
+                      "level": _level_of(q),
+                      # a question the model drafted from his notes that nobody checked (EW15 S3): the ledger reads this
+                      # off the item, so a wrong question can be told from a wrong answer
+                      "unchecked": q.get("unchecked") is True})
     return {"id": sid, "date": day, "subject": subject, "built_at": built_at, "items": items, "marks": []}
 
 

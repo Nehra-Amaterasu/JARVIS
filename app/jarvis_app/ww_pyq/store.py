@@ -247,6 +247,11 @@ class Store:
         q.setdefault("difficulty_source", "")
         q.setdefault("level", None)                 # 1 to 5 (wave EW13, ww_pyq/levels.py), with who set it
         q.setdefault("level_source", "none")
+        # wave EW15 S3: a question the model drafted from his notes and the policy accepted says so in fields alone
+        # (origin "model-draft", unchecked, draft_model), and he can mark any question wrong (R-07, flag_by "hand")
+        q.setdefault("unchecked", False)
+        q.setdefault("draft_model", "")
+        q.setdefault("flag", None)
         q.setdefault("family_id", "")
         q.setdefault("edited", False)
         q.setdefault("updated", "")

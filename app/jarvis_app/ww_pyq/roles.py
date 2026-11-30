@@ -37,6 +37,8 @@ def counts_as_question(q: dict, paper: Optional[dict], include_shelved: bool = F
     sheet or of notes does not; a question split out of a solution sheet (origin "solution", R-86) does, because it is
     the question part of the item and nothing else. An item of a shelved paper does not, unless the caller counts the
     shelved ones on purpose (R-65's `shelved` count, R-87's by_course)."""
+    if q.get("flag") == "wrong":                     # he said a drafted question is wrong (R-07): off every counted view
+        return False
     if not include_shelved and is_shelved(paper):
         return False
     role = role_of(paper)

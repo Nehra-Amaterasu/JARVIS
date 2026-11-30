@@ -6,7 +6,7 @@
     PATCH  /api/mission/pyq/papers/{pid}                    R-04 edit title, subject, year, exam_kind, source_note or role (paper, question_bank, solution, notes)
     DELETE /api/mission/pyq/papers/{pid}                    R-05 remove a paper with its questions and crops
     GET    /api/mission/pyq/questions?paper=&subject=&status=&held=&shelved=&limit=&offset=   R-06 questions in review or accepted, each pending one with what the rule held back
-    PATCH  /api/mission/pyq/questions                       R-07 {ids, set}: accept, reject or correct questions (level 1 to 5 or null too), all or none
+    PATCH  /api/mission/pyq/questions                       R-07 {ids, set}: accept, reject or correct questions (level 1 to 5 or null, flag "wrong" or null too), all or none
     GET    /api/mission/pyq/crops/{qid}                     R-08 the page crop of a question as image/png
     GET    /api/mission/pyq/coverage?subject=               R-09 what a subject has, against the floor for a pattern
     GET    /api/mission/pyq/folder                          R-10 the watched folder and the files in it not read yet
@@ -42,7 +42,10 @@ from .ww_pyq.schema import EXAM_KINDS, MAX_TEXT, Q_STATUSES, Q_TYPES
 SOURCE = "your papers on file"
 _PAPER_FIELDS = ("title", "subject", "year", "exam_kind", "source_note", "role")
 # `level` (1 to 5 or null, wave EW13) is written with level_source "hand" by the store; no rule or model writes over it
-_Q_FIELDS = ("status", "text", "marks", "type", "unit", "topic", "section", "difficulty", "level")
+# `flag` (wave EW15 S3): "wrong" or null, his mark that a question is wrong (a drafted one most of all); written with
+# flag_by "hand", and a flagged question stands on no sheet and counts in no pattern
+_Q_FIELDS = ("status", "text", "marks", "type", "unit", "topic", "section", "difficulty", "level", "flag")
+_FLAGS = ("wrong", None)
 _MAX_TYPED = 300           # questions typed into one paper; a bigger paper comes through the file reader
 _MAX_IDS = 200
 
@@ -289,6 +292,10 @@ def register(app: FastAPI, svc, bus) -> None:
                 raise ValueError(f"A question's {bad[0]} cannot be set here.")
             if "status" in changes and changes["status"] not in Q_STATUSES:
                 raise ValueError("Status is pending, accepted or rejected.")
+            if "flag" in changes:
+                if changes["flag"] not in _FLAGS:
+                    raise ValueError('A flag is "wrong", or null to clear it.')
+                changes = {**changes, "flag_by": "hand" if changes["flag"] else ""}
             rows = _store().update_questions(ids, changes, "hand")
             publish(f"{len(rows)} questions reviewed")
             return api.items(rows, "live", f"Changed {_plural(len(rows), 'question', 'questions')}.", SOURCE)

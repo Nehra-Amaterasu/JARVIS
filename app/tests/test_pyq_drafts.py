@@ -120,7 +120,7 @@ def test_accepting_needs_marks_makes_one_question_marked_as_drafted_and_rejectin
     assert q["status"] == "accepted" and q["status_by"] == "hand" and q["origin"] == "model-draft" and q["marks"] == 5
     assert (q["unit"], q["topic"]) == (1, "sampling theorem") and r["draft"]["question_id"] == q["id"]
     paper = st.get_paper(q["paper_id"])
-    assert paper["title"] == "Drafts" and paper["subject"] == "signals" and "drafted by the local model" in paper["source_note"]
+    assert paper["title"] == "Drafts" and paper["subject"] == "signals" and "drafted by the model from your notes" in paper["source_note"]
     assert [x["id"] for x in st.bank_for("signals")] == [q["id"]]
     with pytest.raises(ValueError, match="already a question"):
         drafts.decide(st, a["id"], {"status": "accepted", "marks": 5})

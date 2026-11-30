@@ -212,7 +212,10 @@ def test_the_run_with_all_shelves_first_and_says_one_sentence_a_step(env):
 
 def test_a_step_from_another_branch_speaks_its_own_sentence_or_says_it_finished():
     assert prep.sentence_of("drafts", {"sentence": "Drafted 3 questions from your notes."}) == "Drafted 3 questions from your notes."
-    assert prep.sentence_of("drafts", {"drafted": 3}) == "The step drafts finished."
+    assert prep.sentence_of("later", {"done": 3}) == "The step later finished."
+    assert prep.sentence_of("drafts", {"drafted": 3, "topics_short": 2, "accepted": 3, "no_passage": 1}) == (
+        "Drafted 3 questions from your notes for 2 topics short of questions; 3 stand unchecked, 1 topics had no "
+        "passage in your notes.")
     assert prep.sentences(None) == [] and prep.sentences({"steps": ["tags"], "results": {}}) == []
 
 

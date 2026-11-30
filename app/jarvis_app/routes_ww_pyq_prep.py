@@ -11,7 +11,7 @@
     POST   /api/mission/pyq/prep/levels            R-75 {subject, apply?, use_model?, limit?} a level 1 to 5 on each question: rule first, then the model in batches of 20
     POST   /api/mission/pyq/prep/solutions         R-86 {paper?, subject?, apply?, use_model?, limit?} the question part of each solution-sheet item, split at its answer marker
     POST   /api/mission/pyq/prep/shelve            R-87 {apply?} papers of courses of an earlier term shelved by rule: {shelved, unshelved, by_course: [{course, papers, questions}]}
-    POST   /api/mission/pyq/prep/run               R-72 {steps: "all" or [shelve|subjects|reread|solutions|tags|levels|accept], subjects?, use_model?} the steps in one background job
+    POST   /api/mission/pyq/prep/run               R-72 {steps: "all" or [shelve|subjects|reread|solutions|tags|drafts|levels|accept], subjects?, use_model?} the steps in one background job
     GET    /api/mission/pyq/prep/run               R-73 {status, step, done, total, counts_before, counts_now, seconds, failures, sentences} of that job
     DELETE /api/mission/pyq/prep/run               R-74 stops it after the batch or paper in hand
 
@@ -29,7 +29,7 @@ changes nothing; no sync on file is waiting and changes nothing.
 
 The job (R-72): a model batch of 20 took 30 to 50 s and reading 89 papers again 510 s on his store (28 Nov), so a screen
 cannot wait on those steps. One run at a time, on a thread of its own (app.state.pyq_prep_job), the steps in the order
-shelve, subjects, reread, solutions, tags, drafts, levels, accept (prep.ORDER; drafts only once that step is built),
+shelve, subjects, reread, solutions, tags, drafts, levels, accept (prep.ORDER),
 each with apply on; `steps: "all"` is every one of them (wave EW15 S4, one press). With no `subjects` the run works for
 his focus (R-88, routes_ww_pyq_focus.py) when he has one, else for every subject; the subjects step always chooses among
 all his subjects. R-73's `sentences` [{step, sentence}] says in one sentence what each finished step did, from its own

@@ -361,6 +361,13 @@ class TruthView {
   }
 }
 
+let reducedQuery: MediaQueryList | null | undefined
+/** The person's reduced-motion setting, read live (one query object, kept). */
+function reducedMotion(): boolean {
+  if (reducedQuery === undefined) reducedQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+  return !!reducedQuery?.matches
+}
+
 /* ------------------------------------------------------------------ the twin */
 export class SpatialTwin {
   private container: HTMLElement
@@ -792,6 +799,37 @@ export class SpatialTwin {
     this.estimate.setLayers({ show: this.layers.estimate, labels: this.layers.labels, zones: this.layers.zones })
   }
   resetCamera() { this.frameCameras(true) }
+  /** Keyboard orbit (package A, 30 Nov): the mouse-only OrbitControls had no key path. In 3D the camera turns about the
+   *  target by these angles (radians, polar clamped like the mouse); in the plan view the same keys pan the map. */
+  orbitBy(dAz: number, dPolar: number) {
+    if (this.view === 'plan') {
+      const step = 0.4 / Math.max(0.2, this.ortho.zoom)
+      const d = new THREE.Vector3(-Math.sign(dAz) * step, 0, Math.sign(dPolar) * step)
+      this.ortho.position.add(d)
+      this.pan.target.add(d)
+      this.pan.update()
+      return
+    }
+    const off = this.persp.position.clone().sub(this.orbit.target)
+    const s = new THREE.Spherical().setFromVector3(off)
+    s.theta += dAz
+    s.phi = THREE.MathUtils.clamp(s.phi + dPolar, 0.08, this.orbit.maxPolarAngle)
+    off.setFromSpherical(s)
+    this.persp.position.copy(this.orbit.target).add(off)
+    this.orbit.update()
+  }
+  /** Keyboard zoom: below 1 comes closer, above 1 goes back (the mouse's own limits). */
+  zoomBy(f: number) {
+    if (this.view === 'plan') {
+      this.ortho.zoom = THREE.MathUtils.clamp(this.ortho.zoom / f, 0.4, 6)
+      this.ortho.updateProjectionMatrix()
+      return
+    }
+    const off = this.persp.position.clone().sub(this.orbit.target)
+    off.setLength(THREE.MathUtils.clamp(off.length() * f, this.orbit.minDistance, this.orbit.maxDistance))
+    this.persp.position.copy(this.orbit.target).add(off)
+    this.orbit.update()
+  }
   /** Stop drawing while another view covers the twin (the Aankhen page's Eyes). Frames
    *  keep arriving, so the room is current the moment it is shown again. */
   setPaused(p: boolean) { this.paused = p }
@@ -894,13 +932,16 @@ export class SpatialTwin {
     this.motion = THREE.MathUtils.damp(this.motion, this.motionTarget, 3, dt)
     this.radarI = THREE.MathUtils.damp(this.radarI, this.radarTarget, 3, dt)
     const t = now / 1000
+    // reduced motion holds the link's rings at a steady brightness and stops the flow along it: the level still follows the
+    // motion score (a state), only the idle shimmer goes (package A, 30 Nov)
+    const still = reducedMotion()
     for (const f of this.fresnel) {
       f.rings.forEach((m, i) => {
-        const shimmer = 0.65 + 0.35 * Math.sin(t * (1 + 6 * this.motion) + i * 0.7)
+        const shimmer = still ? 0.82 : 0.65 + 0.35 * Math.sin(t * (1 + 6 * this.motion) + i * 0.7)
         m.opacity = (0.05 + 0.55 * this.motion) * shimmer
       })
       ;(f.foot.material as THREE.MeshBasicMaterial).opacity = 0.05 + 0.25 * this.motion
-      f.flow.uniforms.uT.value = (f.flow.uniforms.uT.value + dt * this.flowSpeed) % 1000
+      if (!still) f.flow.uniforms.uT.value = (f.flow.uniforms.uT.value + dt * this.flowSpeed) % 1000
     }
     for (const f of this.fov) { f.mat.uniforms.uI.value = 0.15 + 0.85 * this.radarI; f.edge.opacity = 0.08 + 0.3 * this.radarI }
     this.estimate.update(dt, t, this.renderer.domElement.height)

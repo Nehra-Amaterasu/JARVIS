@@ -2,7 +2,7 @@
 // never holds two canvases (the terrain unmounts first). This file adds no WebGL import: the twin module is loaded with a
 // dynamic import() from the unchanged twin/ folder, on the first press of the key, and disposed when the key is released.
 // It feeds the twin exactly what pages/Aankhen.tsx fed it (room, frames, heat, belief) from the shared store's raw stream.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Framing, Layer, SpatialTwin, BeliefSummary, RoomSpec } from '../../twin/SpatialTwin'
 import type { Raw, SensesStore } from './store'
 
@@ -65,5 +65,25 @@ export default function TwinStage({ store, room, camera, framing, layers, resetK
   }, [layers])
   useEffect(() => { if (resetKey) twin.current?.resetCamera() }, [resetKey])
 
-  return <div ref={host} className="js-twin-host" data-testid="twin-host" role="img" aria-label="3D twin of the room: where movement probably is, drawn as rings and dots, not as a person" />
+  // the keyboard path the mouse-only orbit lacked (package A, 30 Nov): arrows turn the view (pan it in the plan camera), plus
+  // and minus zoom, 0 or Home puts the camera back; 0.12 rad a press is about 7 degrees, small enough to aim, 26 presses a turn
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const t = twin.current
+    if (!t || e.ctrlKey || e.metaKey || e.altKey) return
+    const step = e.shiftKey ? 0.36 : 0.12
+    const act: Record<string, () => void> = {
+      ArrowLeft: () => t.orbitBy(-step, 0), ArrowRight: () => t.orbitBy(step, 0), ArrowUp: () => t.orbitBy(0, -step), ArrowDown: () => t.orbitBy(0, step),
+      '+': () => t.zoomBy(0.85), '=': () => t.zoomBy(0.85), '-': () => t.zoomBy(1.18), '0': () => t.resetCamera(), Home: () => t.resetCamera(),
+    }
+    const f = act[e.key]
+    if (!f) return
+    e.preventDefault()
+    e.stopPropagation()
+    f()
+  }
+  return (
+    <div ref={host} className="js-twin-host" data-testid="twin-host" role="img" tabIndex={0} onKeyDown={onKey}
+      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"
+      aria-label="3D twin of the room: where movement probably is, drawn as rings and dots, not as a person. Arrow keys turn it, plus and minus zoom, 0 resets the camera." />
+  )
 }

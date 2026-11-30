@@ -22,6 +22,7 @@ import { DEFAULT_LAYERS, LAYERS } from '../../twin/layers'
 import type { BeliefSummary, Framing, Layer } from '../../twin/SpatialTwin'
 import { AsciiTrace, ChannelMatrix, LinkCube, ProbabilityArc } from './forms'
 import { FloorPlan } from './FloorPlan'
+import { PlanLegend, RoomPlan, planMark, planNote, type PlanMark } from './RoomPlan'
 import { MotionTape } from './MotionTape'
 import { SignalTerrain } from './SignalTerrain'
 import { Choice, KeyBtn, Panel, SensesSelect, effectiveSource, useNarrow, type SensesViewProps } from './parts'
@@ -36,9 +37,11 @@ import './senses-v3.css'
 const TwinStage = lazy(() => import('./TwinStage'))
 
 /* ------------------------------------------------------------------ controls */
-function Controls({ state, store, source, toast, stage, setStage, onSettings, fixture }: {
+function Controls({ state, store, source, toast, stage, setStage, onSettings, fixture, roomKeys = true }: {
   state: SensesState; store: SensesStore; source: Source; toast?: SensesViewProps['toast']; stage: 'terrain' | 'twin'
   setStage: (s: 'terrain' | 'twin') => void; onSettings: () => void; fixture?: boolean
+  /** Under the v3 look the 3D and settings keys live with the room plan in the first tray, so the source row leaves them out. */
+  roomKeys?: boolean
 }) {
   const hub = state.status?.hub
   const run = async (body: Record<string, unknown>) => {
@@ -60,26 +63,39 @@ function Controls({ state, store, source, toast, stage, setStage, onSettings, fi
         <span className="js-ctl-label" aria-hidden="true">Sensing</span>
         <Rocker on={!state.paused} onChange={(on) => store.setPaused(!on)} label="Sensing" />
       </span>
-      <KeyBtn pressed={stage === 'twin'} onClick={() => setStage(stage === 'twin' ? 'terrain' : 'twin')} disabledReason={fixture ? 'The 3D twin is not drawn in a specimen' : undefined} aria-keyshortcuts="3" title="Swap the terrain for the 3D twin">
-        3D
-      </KeyBtn>
-      <KeyBtn onClick={onSettings} className="js-key-icon" aria-label="Twin settings" title="Twin settings: camera, framing, heat and layers">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h8M12 4h2M2 8h2M6 8h8M2 12h6M10 12h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" /><circle cx="11" cy="4" r="1.6" fill="currentColor" /><circle cx="5" cy="8" r="1.6" fill="currentColor" /><circle cx="9" cy="12" r="1.6" fill="currentColor" /></svg>
-      </KeyBtn>
+      {roomKeys && (
+        <KeyBtn pressed={stage === 'twin'} onClick={() => setStage(stage === 'twin' ? 'terrain' : 'twin')} disabledReason={fixture ? 'The 3D twin is not drawn in a specimen' : undefined} aria-keyshortcuts="3" title="Swap the terrain for the 3D twin">
+          3D
+        </KeyBtn>
+      )}
+      {roomKeys && <SettingsKey onSettings={onSettings} />}
       <span className="js-sr" aria-live="polite">{source === 'none' ? 'No frames' : source === 'simulated' ? 'Simulated frames' : 'Live frames'}</span>
     </div>
   )
 }
 
+function SettingsKey({ onSettings }: { onSettings: () => void }) {
+  return (
+    <KeyBtn onClick={onSettings} className="js-key-icon" aria-label="Twin settings" title="Twin settings: camera, framing, heat and layers">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h8M12 4h2M2 8h2M6 8h8M2 12h6M10 12h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" /><circle cx="11" cy="4" r="1.6" fill="currentColor" /><circle cx="5" cy="8" r="1.6" fill="currentColor" /><circle cx="9" cy="12" r="1.6" fill="currentColor" /></svg>
+    </KeyBtn>
+  )
+}
+
 /* ------------------------------------------------------------------ the prediction strip */
-function PredictionStrip({ state, source, toast }: { state: SensesState; source: Source; toast?: SensesViewProps['toast'] }) {
+function PredictionStrip({ state, source, toast, mark }: {
+  state: SensesState; source: Source; toast?: SensesViewProps['toast']
+  /** v3: the plan's mark, so the strip under the plan names the same place the plan does. With untrusted zones that is "in
+   *  the room, not sure where" (lib/belief), so Right has nothing to confirm; "No, I'm at..." still labels where he is. */
+  mark?: PlanMark | null
+}) {
   const [busy, setBusy] = useState(false)
   const f = state.latest
   const status = state.train?.status ?? 'predicting'
   const b = readBelief(f?.belief ?? state.status?.belief)
   const top = b?.state === 'empty' ? null : topZone(b)
-  const shown = b?.state === 'empty' ? { id: 'out_of_room', name: 'no motion seen' } : top && top.p >= TELL_P ? { id: top.id, name: top.name } : null
-  const fan = fanView((f?.motion_detail as { fan?: unknown } | undefined)?.fan)
+  const rawShown = b?.state === 'empty' ? { id: 'out_of_room', name: 'no motion seen' } : top && top.p >= TELL_P ? { id: top.id, name: top.name } : null
+  const shown = mark === undefined ? rawShown : b?.state === 'empty' ? rawShown : mark ? { id: mark.roomWide ? '' : mark.id, name: mark.place } : null
   const live = source === 'live'
   const send = async (zone: string, confirmed: boolean) => {
     setBusy(true)
@@ -87,12 +103,6 @@ function PredictionStrip({ state, source, toast }: { state: SensesState; source:
       const r = await correct(zone, confirmed)
       toast?.(confirmed ? `Kept: the last ${Math.round(r.seconds)} s are ${r.name}` : `Corrected: the last ${Math.round(r.seconds)} s are ${r.name}`, 'live')
     } catch (e) { toast?.((e as Error).message, 'fault') } finally { setBusy(false) }
-  }
-  const flip = async (on: boolean) => {
-    try {
-      const r = await setFan(on)
-      if (!r.ok) toast?.(r.error ?? 'The relay board did not switch the fan', 'fault')
-    } catch (e) { toast?.((e as Error).message, 'fault') }
   }
   const reading: LampReading = source === 'none' ? { state: 'waiting', since: null, reason: 'no frames' } : { state: source === 'live' ? 'live' : 'simulated', since: null, reason: status === 'answering' ? 'model answers' : 'a prediction, not an answer' }
   return (
@@ -104,17 +114,32 @@ function PredictionStrip({ state, source, toast }: { state: SensesState; source:
         </span>
       </div>
       <div className="js-pair js-tray" role="group" aria-label="Corrections">
-        <KeyBtn onClick={() => shown && void send(shown.id, true)} disabledReason={!live ? 'Needs frames from the board' : !shown || busy ? 'Nothing to confirm yet' : undefined} aria-label="Right" title="Right: label the last 10 s as this place">Right</KeyBtn>
+        <KeyBtn onClick={() => shown?.id && void send(shown.id, true)} disabledReason={!live ? 'Needs frames from the board' : shown && !shown.id ? 'Zones are not trusted yet: choose where you are with No, I\'m at...' : !shown || busy ? 'Nothing to confirm yet' : undefined} aria-label="Right" title="Right: label the last 10 s as this place">Right</KeyBtn>
         <SensesSelect
           label="No, I'm at..." placeholder="No, I'm at..." value="" up disabledReason={!live ? 'Needs frames from the board' : busy ? 'Saving...' : !state.zones.length ? 'No zone map yet' : undefined}
           options={state.zones.map((z) => ({ id: z.id, label: z.name }))} onChange={(z) => { if (z) void send(z, false) }}
         />
       </div>
-      <div className="js-pair js-tray js-pred-fanbox" role="group" aria-label="Fan control">
-        <span className="js-pred-fan" title="What the engine reports; the switch drives the fan through the relay board">{fan.text.replace(/^Fan:\s*/i, '')}</span>
-        <span className="js-ctl-label" aria-hidden="true">Fan</span>
-        <Rocker on={fan.on === true} onChange={(on) => void flip(on)} label="Fan" />
-      </div>
+      {mark === undefined && <FanControl state={state} toast={toast} />}
+    </div>
+  )
+}
+
+/** The fan: what the engine reports and the rocker that drives it through the relay board. Under v3 it sits with the source in
+ *  the signal tray, so the prediction strip under the plan stays one row (pass 1: two rows took 130 px from the plan). */
+function FanControl({ state, toast }: { state: SensesState; toast?: SensesViewProps['toast'] }) {
+  const fan = fanView((state.latest?.motion_detail as { fan?: unknown } | undefined)?.fan)
+  const flip = async (on: boolean) => {
+    try {
+      const r = await setFan(on)
+      if (!r.ok) toast?.(r.error ?? 'The relay board did not switch the fan', 'fault')
+    } catch (e) { toast?.((e as Error).message, 'fault') }
+  }
+  return (
+    <div className="js-pair js-tray js-pred-fanbox" role="group" aria-label="Fan control">
+      <span className="js-pred-fan" title="What the engine reports; the switch drives the fan through the relay board">{fan.text.replace(/^Fan:\s*/i, '')}</span>
+      <span className="js-ctl-label" aria-hidden="true">Fan</span>
+      <Rocker on={fan.on === true} onChange={(on) => void flip(on)} label="Fan" />
     </div>
   )
 }
@@ -196,6 +221,9 @@ export function PresenceView({ state, store, toast, onGo, fixture }: SensesViewP
   const [layers, setLayers] = useState<Record<Layer, boolean>>({ ...DEFAULT_LAYERS, truth: false })
   const [resetKey, setResetKey] = useState(0)
   const [est, setEst] = useState<BeliefSummary | null>(null)
+  // v3: the first tray draws the room as the plan (default) or the 3D twin; the terrain stays in the signal tray
+  const v3 = lookV3Enabled()
+  const [room3, setRoom3] = useState<'plan' | 'twin'>('plan')
 
   const source = effectiveSource(state)
   const frames = frozen ?? state.frames
@@ -223,12 +251,15 @@ export function PresenceView({ state, store, toast, onGo, fixture }: SensesViewP
     if (!PRESENCE_KEYS.has(k)) return
     e.preventDefault()
     if (k === 'p') store.setPaused(!state.paused)
-    else if (k === 'm') setSide((s) => (s === 'tape' ? 'plan' : 'tape'))
-    else if (!fixture) setStage((s) => (s === 'twin' ? 'terrain' : 'twin'))
+    else if (k === 'm') { if (!v3) setSide((s) => (s === 'tape' ? 'plan' : 'tape')) } // v3 shows the plan and the tape at once
+    else if (fixture) return
+    else if (v3) setRoom3((s) => (s === 'twin' ? 'plan' : 'twin'))
+    else setStage((s) => (s === 'twin' ? 'terrain' : 'twin'))
   }
   const switchHeat = (h: 'live' | 'learned') => { setHeat(h); store.askHeat(h) }
 
   const controlsEl = <Controls state={state} store={store} source={source} toast={toast} stage={stage} setStage={setStage} onSettings={() => setSettings(true)} fixture={fixture} />
+  const controlsEl3 = <Controls state={state} store={store} source={source} toast={toast} stage="terrain" setStage={() => undefined} onSettings={() => setSettings(true)} fixture={fixture} roomKeys={false} />
   const wellEl = (
         <div className="js-well" data-scene="immersive">
           <div className="js-stage">
@@ -299,17 +330,53 @@ export function PresenceView({ state, store, toast, onGo, fixture }: SensesViewP
       </CoreDrawer>
   )
 
-  if (lookV3Enabled()) {
-    // Under the v3 look the same pieces sit in three trays: start the source and watch the signal (the act and its object, with
-    // the one-tap corrections under it), the reading the model makes of it, then the room it is read against (plan or tape, the
-    // link and its 51 subcarriers). Nothing is added: a simulated source is still stamped SIMULATED wherever it is drawn.
+  if (v3) {
+    // Under the v3 look (package A, 30 Nov) the room is the main thing: the first and widest tray holds the plan of the room (or
+    // the 3D twin), its legend and the prediction with its one-tap corrections; the second holds the source and the signal (the
+    // terrain, the link and its 51 subcarriers); the third the reading (the arc) and the motion tape. Before this the plan was a
+    // 274 x 111 px drawing in the third tray. Nothing is lost: every key and reading of the earlier trays is in one of the three,
+    // and a simulated source is still stamped SIMULATED wherever it is drawn. Ratio 2.2 : 1 : 1 keeps the narrow trays at 296 px
+    // at 1366 x 768, over the 288 px a tray needs for a row with its state word and a key (design reset, section 8).
     const plane = source === 'live' ? 'live' : source === 'simulated' ? 'simulated' : 'waiting'
+    const status = state.train?.status ?? 'predicting'
+    const mark = planMark(belief, source, state.zones)
+    const note = planNote(state.room, source, !state.online, mark, belief, status)
+    const roomEl = (
+      <div className="js3-col aan3-room" data-form={room3}>
+        <div className="aan3-room-bar">
+          <Choice label="Room view" value={room3} onChange={(v) => { if (v === 'twin' && fixture) { toast?.('The 3D twin is not drawn in a specimen.', 'info'); return } setRoom3(v) }}
+            options={[{ id: 'plan', label: 'Plan', title: 'The plan of the room (key 3 swaps)' }, { id: 'twin', label: '3D', title: 'The 3D twin: arrow keys turn it, plus and minus zoom, 0 resets (key 3 swaps)' }]} className="js-choice-sm" />
+          <SettingsKey onSettings={() => setSettings(true)} />
+          <p className="aan3-note" data-testid="aan3-plan-note" aria-live="polite">{note.map((n, i) => <span key={i} data-first={i === 0 ? 'true' : undefined}>{n}</span>)}</p>
+        </div>
+        <div className="aan3-stage">
+          {room3 === 'plan' ? (
+            <RoomPlan room={state.room} source={source} names={state.zones} belief={belief} trusted={trustedZones} status={status} offline={!state.online} />
+          ) : (
+            <div className="js-twin aan3-twin">
+              <Suspense fallback={<p className="js-twin-note" role="status">Loading the 3D twin...</p>}>
+                <TwinStage store={store} room={state.room} camera={camera} framing={framing} layers={layers} resetKey={resetKey} onEstimate={setEst} />
+              </Suspense>
+              {est && layers.estimate && <p className="js-est" role="note">{est.label}: dots are probability, not a person.</p>}
+            </div>
+          )}
+        </div>
+        {room3 === 'plan' && <PlanLegend source={source} mark={!!mark} />}
+        <PredictionStrip state={state} source={source} toast={toast} mark={mark} />
+      </div>
+    )
+    const signalEl = <div className="js3-col js3-scroll js3-sense aan3-signal">{controlsEl3}<FanControl state={state} toast={toast} />{wellEl}{linkEl}</div>
+    const tapeEl = (
+      <Panel tag="SEN" title="Motion tape" className="js-side" reading={{ state: plane, since: null, reason: 'seen by this window only' }}>
+        <MotionTape week={week} source={source} />
+      </Panel>
+    )
     return (
-      <div className="js js-presence js-v3" ref={root} data-narrow={narrow ? 'true' : undefined} data-stage={stage} data-source={source} onKeyDown={onRootKey}>
-        <Zones ratio={[1.85, 1, 1.05]}
-          first={{ job: 'SENSE', chip: source === 'simulated' ? <span className="js-chip-sim">SIMULATED</span> : undefined, children: <div className="js3-col js3-sense">{controlsEl}{wellEl}{predEl}</div> }}
-          second={{ job: 'READING', peek: { name: 'Presence reading', lamp: reading.state === 'fault' ? 'fault' : plane, note: reading.reason }, children: <div className="js3-col">{coreEl}</div> }}
-          third={{ job: 'ROOM', peek: { name: side === 'tape' ? 'Motion tape' : 'Floor plan, link', lamp: plane, note: side === 'tape' ? 'seen by this window only' : 'the layout in room.json' }, children: <div className="js3-col js3-scroll">{sideEl}{linkEl}</div> }} />
+      <div className="js js-presence js-v3" ref={root} data-narrow={narrow ? 'true' : undefined} data-stage="terrain" data-source={source} onKeyDown={onRootKey}>
+        <Zones ratio={[2.2, 1, 1]}
+          first={{ job: 'ROOM', chip: source === 'simulated' ? <span className="js-chip-sim">SIMULATED</span> : undefined, children: roomEl }}
+          second={{ job: 'SIGNAL', peek: { name: 'Source and signal', lamp: reading.state === 'fault' ? 'fault' : plane, note: reading.reason }, children: signalEl }}
+          third={{ job: 'READING', peek: { name: 'Reading, motion tape', lamp: plane, note: 'the arc and seven days of motion' }, children: <div className="js3-col js3-scroll aan3-reading">{coreEl}{tapeEl}</div> }} />
         {drawerEl}
       </div>
     )

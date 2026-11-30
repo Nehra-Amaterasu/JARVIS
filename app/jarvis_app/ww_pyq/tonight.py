@@ -255,14 +255,18 @@ def choose(picks: list[dict], accepted: dict, exclude: set, count: int, salt: st
 
 
 NO_PAPER_REASON = "no paper on file set this topic; its questions are on file all the same"
+MIN_COUNTED = 3                                  # next.MIN_QUESTIONS, said in a reason; next imports patterns, not this
 
 
-def uncounted_picks(topics: list[dict], by_topic: dict, counted: set) -> list[dict]:
-    """Picks for the syllabus topics R-17 cannot count (fewer than 3 questions, or no paper on file ever set them: a
-    topic whose only questions were drafted from his notes has k = 0 and no marks weight) but which have an accepted
-    question. They follow the counted picks, never lead them, in syllabus order with the heavier units first; every
-    counted term is null, so the sheet says nothing was counted instead of inventing a weight. Measured 30 Nov: three
-    of his eight subjects hold 17 to 24 note files against 0 to 3 papers, so without this their drafts never stood."""
+def uncounted_picks(topics: list[dict], by_topic: dict, counted: set, set_in: Optional[dict] = None) -> list[dict]:
+    """Picks for the syllabus topics R-17 did not put in its order (fewer than 3 questions a paper set, no marks, or no
+    paper on file ever set them: a topic whose only questions were drafted from his notes has k = 0 and no marks
+    weight) but which have an accepted question. They follow the counted picks, never lead them, in syllabus order
+    with the heavier units first; every counted term is null, so the sheet says nothing was counted instead of
+    inventing a weight. `set_in` is {topic key: (k, N)} from the patterns: the reason says "no paper set this topic"
+    only when k is 0, else how many papers set it and that it is not in the counted order. Measured 30 Nov: three of
+    his eight subjects hold 17 to 24 note files against 0 to 3 papers, so without this their drafts never stood."""
+    set_in = set_in or {}
     rank = {"high": 0, "med": 1, "low": 2}
     out = []
     for i, t in enumerate(topics):
@@ -270,11 +274,14 @@ def uncounted_picks(topics: list[dict], by_topic: dict, counted: set) -> list[di
         if not ids or t["key"] in counted:
             continue
         w = {"high": 3, "med": 2, "low": 1}.get(t.get("weight", "med"), 2)
+        k, n = set_in.get(t["key"]) or (0, 0)
+        why = NO_PAPER_REASON if not k else (f"set in {k} of {n} papers on file; not in the counted order "
+                                             f"(it needs {MIN_COUNTED} questions with marks that a paper set)")
         out.append((rank.get(t.get("weight", "med"), 1), i, {
             "key": t["key"], "unit": t["unit"], "topic": t["topic"], "gain": None, "counted": False,
             "terms": {"marks_weight": None, "seen_share": None, "proficiency": None, "measured": False,
                       "minutes": None, "syllabus_weight": w},
-            "question_ids": ids, "reason": NO_PAPER_REASON}))
+            "question_ids": ids, "reason": why}))
     return [p for _, _, p in sorted(out, key=lambda r: (r[0], r[1]))]
 
 

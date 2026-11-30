@@ -27,6 +27,14 @@ def test_an_uncounted_pick_prints_no_counted_term():
     assert why["counted"] is False and why["reason"] == tonight.NO_PAPER_REASON and why["marks_weight"] is None
 
 
+def test_a_topic_a_paper_did_set_does_not_say_no_paper_set_it():
+    by_topic = {"1|Diodes": [_q(1)], "2|Amplifiers": [_q(2)]}
+    picks = tonight.uncounted_picks(TOPICS, by_topic, counted=set(), set_in={"1|Diodes": (2, 4), "2|Amplifiers": (0, 4)})
+    why = {p["key"]: p["reason"] for p in picks}
+    assert why["2|Amplifiers"] == tonight.NO_PAPER_REASON
+    assert why["1|Diodes"].startswith("set in 2 of 4 papers on file; not in the counted order")
+
+
 def test_choose_walks_counted_picks_first_then_the_uncounted():
     counted = {"key": "4|Filters", "unit": 4, "topic": "Filters", "terms": {}, "question_ids": ["q4"]}
     extra = tonight.uncounted_picks(TOPICS, {"1|Diodes": [_q(1)]}, counted={"4|Filters"})

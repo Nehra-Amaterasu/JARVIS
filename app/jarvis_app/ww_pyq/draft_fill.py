@@ -135,7 +135,7 @@ def _short_topics(subject: dict, questions: list[dict], papers: dict, on_file: l
             stand[k] += 1
             if q.get("level") in LEVELS:
                 levels.setdefault(k, set()).add(q["level"])
-        elif q.get("status") == "pending" and q.get("origin") == ORIGIN:
+        elif q.get("status") == "pending" and q.get("origin") == ORIGIN and q.get("flag") != "wrong":
             waiting[k] += 1                              # sent back by R-90: he has not looked at it yet
     for d in on_file:
         k = _key(d.get("unit"), d.get("topic"))
@@ -262,7 +262,8 @@ def fill(store, subjects: list[dict], *, apply: bool, model, notes_of: Optional[
 
 
 def _question(text: str, t: dict, marks: float, basis: str, name: str, sources: list[dict], did: str) -> dict:
-    return {"kind": "question", "text": text.strip(), "text_status": "verified", "crop": None, "page": 0, "marks": marks,
+    # "unverified": nobody read these words; R-07 makes them verified when he types over them
+    return {"kind": "question", "text": text.strip(), "text_status": "unverified", "crop": None, "page": 0, "marks": marks,
             "marks_source": "assumed", "marks_basis": basis, "type": segment.guess_type(text), "section": "",
             "choice_group": "", "co": "", "bl": None, "parts": [], "origin": ORIGIN, "source_question": "",
             "unit": t["unit"], "topic": t["topic"], "tag_source": "draft", "level": t["level"],
@@ -275,6 +276,23 @@ def _write(store, sid: str, papers: dict, mine: list[dict], qdicts: list[dict], 
     """One subject's drafts: the questions in one add and one acceptance (the store takes no accepted question in an
     add), then the drafts file in one write, each accepted record naming its question. `mine` is the subject's
     questions as read at the start of the call, so the labels need no second read."""
+    path = drafts._path(store, sid)
+    if records and path.exists():
+        # a drafts file that is there but cannot be read (locked by a sync tool, or damaged) must not be rewritten with
+        # this run's records alone: drafts._load answers [] for it and every earlier record would go
+        try:
+            if not isinstance(json.loads(path.read_text(encoding="utf-8")), list):
+                raise ValueError("not a list")
+        except (OSError, ValueError):
+            out["by_subject"][sid]["failed"] += len(records)
+            out["failed"] += len(records)
+            out["drafted"] -= sum(1 for d in records if d["status"] == "pending")
+            out["by_subject"][sid]["drafted"] = 0
+            return
+    # his switch is read again for each subject: turned off during a run, the rest of the run keeps its drafts pending
+    if qdicts and not policy(store)["drafts_stand"]:
+        qdicts = []
+        out["policy_on"] = False
     if qdicts:
         pid = drafts.drafts_paper(store, sid, [p for p in papers.values() if p.get("subject") == sid])
         n0 = sum(1 for q in mine if q.get("paper_id") == pid)
@@ -296,11 +314,19 @@ def _write(store, sid: str, papers: dict, mine: list[dict], qdicts: list[dict], 
 
 
 # ------------------------------------------------------------------ R-90
+def standing(store) -> int:
+    """How many questions the policy accepted and nobody checked still stand (R-89 says it, R-90 returns them)."""
+    return sum(1 for q in store.list_questions(status="accepted")
+               if q.get("accepted_by") == BY and q.get("status_by") == BY and q.get("unchecked") is True)
+
+
 def unaccept(store, subject: Optional[str] = None) -> dict:
     """Every question the policy accepted goes back to pending; one he accepted himself (status_by "hand", even after
     the policy had accepted it once) is not touched."""
+    if drafts._busy.locked():
+        raise api.Busy("The model is drafting; stop it or wait, then return the drafts.")   # else the run accepts more after
     ids = [q["id"] for q in store.list_questions(status="accepted", subject=subject or None)
-           if q.get("accepted_by") == BY and q.get("status_by") == BY]
+           if q.get("accepted_by") == BY and q.get("status_by") == BY and q.get("unchecked") is True]
     if ids:
         store.update_questions(ids, {"status": "pending", "accepted_by": ""}, BY)
     return {"returned": len(ids)}

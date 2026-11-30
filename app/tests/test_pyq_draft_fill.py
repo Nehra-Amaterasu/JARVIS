@@ -338,3 +338,78 @@ def test_the_job_step_drafts_runs_after_tags_and_before_levels(env):
     job2.start(env.st, ["drafts"], subjects=[SUBJECT], use_model=False, model=md, manifest=None, counts=lambda: {})
     j2 = job2.wait(30)
     assert j2["status"] == "done" and any("planned" in n for n in j2["notes"])
+
+
+# ------------------------------------------------------------------ the review of 30 Nov
+def test_two_drafts_beside_one_real_question_do_not_make_a_counted_topic(env):
+    from jarvis_app.ww_pyq import next as pnext
+    pid = paper(env.st, "Test one")
+    standing(env.st, pid, "Define the sampling theorem for band limited signals.")
+    draft_fill.set_policy(env.st, True)
+    run(env)
+    ps = patterns.compute_patterns(env.st.list_questions(subject="signals"), env.st.list_papers("signals"))
+    t = next(t for t in ps["topics"] if t["topic"] == "sampling theorem")
+    assert len(t["questions"]) == 3 and t["drafted"] == 2
+    assert pnext.practise_next(ps, {}, 10_000) == []                 # one question a paper set is not three
+
+
+def test_the_policy_turned_off_during_a_run_keeps_the_rest_pending(env):
+    draft_fill.set_policy(env.st, True)
+    real, seen = draft_fill.policy, []
+
+    def once(st):
+        seen.append(1)
+        return real(st) if len(seen) == 1 else {"drafts_stand": False}
+    env.mp.setattr(draft_fill, "policy", once)
+    j = run(env)
+    assert j["drafted"] > 0 and j["accepted"] == 0 and j["policy_on"] is False
+    assert drafted(env.st) == []
+    assert {d["status"] for d in drafts.list_drafts(env.st, "signals")} == {"pending"}
+
+
+def test_a_draft_he_edited_is_checked_and_r90_leaves_it(env):
+    draft_fill.set_policy(env.st, True)
+    run(env)
+    qs = drafted(env.st)
+    assert all(q["text_status"] == "unverified" for q in qs)         # nobody read the model's words
+    mine = qs[0]["id"]
+    env.st.update_question(mine, {"text": "Define aliasing and say when a sampled spectrum shows it."}, "hand")
+    env.st.update_question(qs[1]["id"], {"level": 3}, "hand")        # a level alone is not a reading
+    after = {q["id"]: q for q in drafted(env.st)}
+    assert after[mine]["unchecked"] is False and after[mine]["text_status"] == "verified"
+    assert after[qs[1]["id"]]["unchecked"] is True
+    assert env.c.get(f"{B}/drafts-policy").json()["standing"] == len(qs) - 1
+    assert env.c.post(f"{B}/drafts/unaccept", json={}).json()["returned"] == len(qs) - 1
+    assert {q["id"]: q["status"] for q in drafted(env.st)}[mine] == "accepted"
+    draft_fill.set_policy(env.st, False)
+    j = env.c.get(f"{B}/drafts-policy").json()
+    envelope(j)
+    assert j["standing"] == 0 and j["reason"] == "Off: new drafts wait for your review."
+
+
+def test_r90_is_409_while_the_model_drafts(env):
+    assert drafts._busy.acquire(blocking=False)
+    try:
+        assert env.c.post(f"{B}/drafts/unaccept", json={}).status_code == 409
+    finally:
+        drafts._busy.release()
+
+
+def test_a_drafts_file_that_cannot_be_read_is_not_rewritten(env):
+    p = drafts._path(env.st, "signals")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("{ not json", encoding="utf-8")
+    j = run(env)
+    assert j["drafted"] == 0 and j["failed"] > 0
+    assert p.read_text(encoding="utf-8") == "{ not json"
+
+
+def test_a_flagged_draft_sent_back_does_not_hold_its_topic(env):
+    draft_fill.set_policy(env.st, True)
+    run(env)
+    for q in [q for q in drafted(env.st) if q["topic"] == "aliasing"]:
+        env.st.update_question(q["id"], {"flag": "wrong"}, "hand")
+    env.c.post(f"{B}/drafts/unaccept", json={})
+    env.model.calls.clear()
+    run(env)
+    assert [c["topic"] for c in env.model.calls] == ["aliasing"]

@@ -522,6 +522,11 @@ class Store:
             elif k == "level_source" and v not in _LEVEL_SOURCES:
                 raise ValueError("A level is set by rule, model or hand.")
             new[k] = v
+        # he accepted it, or typed its words or marks: it is checked now, and R-90 (which returns only what is still
+        # unchecked) leaves it alone. A flag, a level or a topic alone is not a reading of the question
+        if by == "hand" and new.get("unchecked") is True and (
+                changes.get("status") == "accepted" or "text" in changes or "marks" in changes):
+            new["unchecked"] = False
         if by == "hand" and ("unit" in changes or "topic" in changes) and "tag_source" not in changes:
             new["tag_source"] = "hand"
         if "level" in changes:

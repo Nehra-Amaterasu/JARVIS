@@ -166,8 +166,12 @@ def register(app: FastAPI, svc, bus) -> None:
 
     def drafts_policy_answer() -> dict:
         p = draft_fill.policy(store())
-        return api.ok("live", "Drafts stand on your sheets, each labelled as written by the model from your notes, not checked."
-                      if p["drafts_stand"] else "Off: drafts wait for your review.", "your settings", policy=p)
+        if p["drafts_stand"]:
+            return api.ok("live", "Drafts stand on your sheets, each labelled as written by the model from your notes, not checked.",
+                          "your settings", policy=p, standing=draft_fill.standing(store()))
+        n = draft_fill.standing(store())
+        still = f" {_n(n)} accepted before still {'stands' if n == 1 else 'stand'}; return them with one press." if n else ""
+        return api.ok("live", "Off: new drafts wait for your review." + still, "your settings", policy=p, standing=n)
 
     @app.get("/api/mission/pyq/prep/drafts-policy")
     async def drafts_policy_get():

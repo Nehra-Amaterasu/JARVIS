@@ -186,7 +186,7 @@ def test_taps_minutes_and_a_paper_flow_through_the_plan(plan):
 @pytest.mark.parametrize("op,subject,payload", [
     ("topic", "nope", {"key": "3|a3", "state": "solid"}),
     ("topic", "alpha", {"key": "9|zz", "state": "solid"}),
-    ("topic", "alpha", {"key": "3|a3", "state": "mastered"}),
+    ("topic", "alpha", {"key": "3|a3", "state": "expert"}),       # "mastered" is a word since EW16 (E-01)
     ("minutes", "alpha", {"minutes": 0}),
     ("paper", "alpha", {"score": 21, "max": 20}),
     ("dance", "alpha", {}),

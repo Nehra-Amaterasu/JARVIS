@@ -31,6 +31,9 @@ import importlib
 import json
 import os
 import re
+import threading
+import time
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -70,7 +73,31 @@ def load_inputs(path: Optional[Path] = None) -> dict:
 # Sections Settings may rewrite, and the JSON type each must be.
 EDITABLE = {"exams": list, "study": dict, "deadlines": list, "habits": list, "profile": dict, "goals": list,
             "skills": list, "money": dict, "week": dict, "rules": dict, "income_experiments": list,
-            "work_repos": list, "life": dict, "timetable": dict, "attendance_rule": dict, "subjects": list}
+            "work_repos": list, "life": dict, "timetable": dict, "attendance_rule": dict, "subjects": list,
+            "day": dict}
+
+# E-02 (wave EW16): his day. Defaults from his own words of 30 Nov: he wakes after 10:00 and studies
+# late, so 10:00 to 01:00 the next day; a sprint is 25 minutes (a task over 25 minutes is split).
+DAY_DEFAULT = {"wake": "10:00", "sleep": "01:00", "sprint_minutes": 25}
+DAY_KINDS = ("study", "class", "practical", "exam", "other")
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# Two writes of the inputs file once met on Windows (UI requests 22 and 30: WinError 5 on os.replace
+# while another handle held the file). The contract's bound: 5 tries, 50 ms apart.
+_REPLACE_TRIES = 5
+_REPLACE_PAUSE_S = 0.05
+_SAVE_LOCK = threading.Lock()
+
+
+def replace_with_retry(tmp: Path, target: Path, tries: int = _REPLACE_TRIES, pause: float = _REPLACE_PAUSE_S) -> None:
+    """os.replace, tried again on a PermissionError up to `tries` times; the last error is raised."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(pause)
 
 EXAM_KINDS = ("end_sem", "backlog", "cie", "other")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -98,18 +125,25 @@ def save_section(section: str, value: Any, path: Optional[Path] = None, today: O
     if not isinstance(value, EDITABLE[section]):
         raise ValueError(f"{section} must be a {EDITABLE[section].__name__}")
     p = path or inputs_path()
-    raw = raw_inputs(p)
-    before = normalize_inputs(raw)["warnings"]
-    raw[section] = value
-    norm = normalize_inputs(raw)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    day = (today or date.today().isoformat()).replace("-", "")
-    bak = p.with_name(f"{p.name}.bak-{day}")
-    if p.exists() and not bak.exists():
-        bak.write_bytes(p.read_bytes())
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(raw, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    # One writer at a time: two saves of different sections once read the same file and the
+    # second wrote over the first's section.
+    with _SAVE_LOCK:
+        raw = raw_inputs(p)
+        before = normalize_inputs(raw)["warnings"]
+        raw[section] = value
+        norm = normalize_inputs(raw)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        day = (today or date.today().isoformat()).replace("-", "")
+        bak = p.with_name(f"{p.name}.bak-{day}")
+        if p.exists() and not bak.exists():
+            bak.write_bytes(p.read_bytes())
+        # a name no other writer shares (the store's lesson: two writers once met on one '.tmp')
+        tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            tmp.write_text(json.dumps(raw, indent=1, ensure_ascii=False), encoding="utf-8")
+            replace_with_retry(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
     return {"saved": section, "inputs": {**norm, "source": "private"},
             "dropped": [w for w in norm["warnings"] if w not in before]}
 
@@ -321,6 +355,8 @@ def normalize_inputs(raw: Any) -> dict:
                       "approx": bool(x.get("approx")),
                       "difficulty": x["difficulty"] if x.get("difficulty") in ("easy", "normal", "hard") else "normal",
                       "max": mx, "target": max(0.0, min(mx, tgt)) if tgt is not None else None,
+                      # rule d of the exam plan: a thin daily thread for a far-off weak subject, minutes a day
+                      "floor_minutes": int(_num(x.get("floor_minutes"), 0, 300, 0)),
                       "pattern": pattern[:8], "pattern_source": str(x.get("pattern_source") or "")[:120]})
     sr = raw.get("study") if isinstance(raw.get("study"), dict) else {}
     # Defaults: the 3-hour library block + a 60-minute evening (sprint plan, 2026-10-25);
@@ -391,7 +427,22 @@ def normalize_inputs(raw: Any) -> dict:
                           "exam_weight": u["exam_weight"] if u.get("exam_weight") in ("high", "med", "low") else "med", "topics": topics})
         subjects.append({"id": _slug(str(sub["id"]))[:60], "name": str(sub.get("name") or sub["id"])[:120], "code": str(sub.get("code") or "")[:20],
                          "units": units[:10], "question_bank": [q for q in sub.get("question_bank") or [] if isinstance(q, dict) and q.get("question")][:500]})
-    return {"schema": INPUTS_SCHEMA, "life": {"counters": counters}, "life_goals": goals, "goals": sorted(flat, key=lambda g: (g["deadline"] or "9999", g["id"])),
+    dr = raw.get("day") if isinstance(raw.get("day"), dict) else {}
+    fixed = []
+    for f in dr.get("fixed") or []:
+        ok = isinstance(f, dict) and _d(f.get("date")) and isinstance(f.get("start"), str) and _HHMM.match(f["start"]) \
+            and (f.get("end") is None or (isinstance(f.get("end"), str) and _HHMM.match(f["end"]) and f["end"] > f["start"])) \
+            and isinstance(f.get("text"), str) and 1 <= len(f["text"].strip()) <= 300
+        if not ok:
+            warn.append("a fixed row of the day without a date, a start, an end after it or a text dropped")
+            continue
+        fixed.append({"date": f["date"], "start": f["start"], "end": f.get("end"), "text": f["text"].strip(),
+                      "kind": f["kind"] if f.get("kind") in DAY_KINDS else "other"})
+    day_in = {"wake": dr["wake"] if isinstance(dr.get("wake"), str) and _HHMM.match(dr["wake"]) else DAY_DEFAULT["wake"],
+              "sleep": dr["sleep"] if isinstance(dr.get("sleep"), str) and _HHMM.match(dr["sleep"]) else DAY_DEFAULT["sleep"],
+              "sprint_minutes": int(_num(dr.get("sprint_minutes"), 10, 60, DAY_DEFAULT["sprint_minutes"])),
+              "fixed": sorted(fixed, key=lambda f: (f["date"], f["start"]))[:200]}
+    return {"schema": INPUTS_SCHEMA, "life": {"counters": counters}, "life_goals": goals, "day": day_in, "goals": sorted(flat, key=lambda g: (g["deadline"] or "9999", g["id"])),
             "timetable": timetable, "attendance_rule": rule, "subjects": subjects[:30],
             "deadlines": sorted(deadlines, key=lambda x: (x["date"], x["id"])), "skills": skills,
             "income_experiments": exps, "habits": habits, "rules": rules, "profile": profile, "money": money,

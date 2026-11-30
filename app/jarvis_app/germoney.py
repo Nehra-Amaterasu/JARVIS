@@ -669,6 +669,44 @@ ACADEMICS_OVERRIDES = ROOT / "academics" / "overrides.json"
 FINDINGS = ROOT / "findings.json"
 PLAN_KEY = "@mission_v2"
 PLAYER_KEY = "@silicon_player_v2"
+# The day plan (D-01 to D-04): its own key, written under Plan._lock. 2000 rows is about 60 rows a
+# day for a month of exams; older rows are dropped first when the cap is met.
+DAY_PLAN_KEY = "@ww_day_plan"
+DAY_PLAN_CAP = 2000
+DAY_ROW_KINDS = ("study", "class", "practical", "exam", "other")
+DAY_ROW_STATUS = ("planned", "done", "skipped")
+_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _plan_date(v: Any, name: str = "date") -> str:
+    if not isinstance(v, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise ValueError(f"{name} must be a YYYY-MM-DD day")
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        raise ValueError(f"{name} must be a YYYY-MM-DD day")
+    return v
+
+
+def _plan_row(r: dict) -> dict:
+    """The checked fields of a day-plan row; any bad value is a ValueError (a 400)."""
+    t, m, text = r.get("time"), r.get("minutes"), r.get("text")
+    if t is not None and not (isinstance(t, str) and _HHMM_RE.match(t)):
+        raise ValueError("time must be HH:MM or null")
+    if m is not None and (isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 600):
+        raise ValueError("minutes must be a whole number from 1 to 600, or null")
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 300:
+        raise ValueError("text must be 1 to 300 characters")
+    if r.get("kind") not in DAY_ROW_KINDS:
+        raise ValueError(f"kind is one of {', '.join(DAY_ROW_KINDS)}")
+    if r.get("status") not in DAY_ROW_STATUS:
+        raise ValueError(f"status is one of {', '.join(DAY_ROW_STATUS)}")
+    return {"date": _plan_date(r.get("date")), "time": t, "minutes": m, "text": text.strip(),
+            "kind": r["kind"], "status": r["status"]}
+
+
+def _row_order(r: dict) -> tuple:
+    return (r.get("date") or "", r.get("time") or "99:99", r.get("id") or "")
 WIP_CAP = 3                     # nodes in progress at once, and campaigns at once
 EXAM_WINDOW = 14                # days before an exam when exam mode starts
 BANK_FILES = ("skilltree.json", "certs.json", "resources-career.json", "resources-academic.json", "math-track.json")
@@ -2343,7 +2381,18 @@ class Plan:
                 weekly = {k: w[k] for k in ("week", "totals", "moved", "stalled", "change", "say")}
             except Exception:
                 pass
-            return {**day, "contracts": contracts, "alternatives": alternatives, "welcome_back": wb, "deadlines": due,
+            # E-03: while a paper lies ahead, the study blocks are the exam plan's, not the weekday
+            # rotation's (kept in the state and not used); the rest blocks stay as they are.
+            study, blocks = None, day.get("blocks") or []
+            try:
+                study = self._study_from_plan(today)
+            except Exception:                         # a broken inputs file must not take the day down
+                study = None
+            if study is not None:
+                rest = [b for b in blocks if b.get("kind") == "protected"]
+                blocks = sorted(study["blocks"] + rest, key=lambda b: b.get("start") or "")
+            return {**day, "blocks": blocks, "study": study, "rotation_used": study is None,
+                    "contracts": contracts, "alternatives": alternatives, "welcome_back": wb, "deadlines": due,
                     "three": three, "weekly": weekly,
                     "wins": self.wins(st, today), "wip": wip(bank, st), "wip_cap": st["wip_cap"],
                     "level": level_info(st["xp"]), "xp": st["xp"], "bank_ready": bool(bank["order"]),
@@ -2586,6 +2635,145 @@ class Plan:
             self._event(st, today, "xp", xp=amount, note=(reason or "")[:60])
             self.save(st)
             return {"ok": True, "xp": st["xp"]}
+
+    def xp_reset(self, confirm: Any, today: Optional[str] = None) -> dict:
+        """X-01: the XP number back to 0 on his word. Only the number: logs, counters, nodes and
+        evidence stay, and one "xp_reset" event keeps the old value (`was`), so nothing is lost."""
+        if confirm != "reset":
+            raise ValueError('send {"confirm": "reset"} to set XP to 0')
+        today = today or date.today().isoformat()
+        with self._lock:
+            st = self.load(today)
+            was = int(st.get("xp") or 0)
+            st["xp"] = 0
+            self._event(st, today, "xp_reset", was=was, note=f"XP set to 0 from {was}")
+            self.save(st)
+        return {"xp": 0, "was": was, "level": level_info(0)}
+
+    # ---- the day plan (D-01 to D-04, wave EW16): a key of its own, since merge_plan_state keeps
+    # only the keys of default_plan_state and would drop a "day_plan" written inside @mission_v2.
+    def _day_rows(self) -> dict:
+        try:
+            v = json.loads(self.kv.get(DAY_PLAN_KEY) or "{}")
+        except ValueError:
+            v = {}
+        rows = [r for r in v.get("rows") or [] if isinstance(r, dict) and r.get("id")] if isinstance(v, dict) else []
+        return {"seq": int(v.get("seq") or 0) if isinstance(v, dict) else 0, "rows": rows}
+
+    def _day_save(self, v: dict) -> None:
+        v["rows"] = sorted(v["rows"], key=_row_order)[-DAY_PLAN_CAP:]
+        self.kv.set(DAY_PLAN_KEY, json.dumps(v))
+
+    def day_plan(self, frm: Optional[str] = None, to: Optional[str] = None, today: Optional[str] = None) -> dict:
+        """D-01: rows from `frm` (today when absent) to `to` (every later row when absent)."""
+        frm = _plan_date(frm, "from") if frm else (today or date.today().isoformat())
+        to = _plan_date(to, "to") if to else None
+        if to and to < frm:
+            raise ValueError("to is before from")
+        with self._lock:
+            rows = [r for r in self._day_rows()["rows"] if r["date"] >= frm and (to is None or r["date"] <= to)]
+        return {"from": frm, "to": to, "rows": sorted(rows, key=_row_order)}
+
+    def day_plan_add(self, body: dict, source: str = "hand", ref: Optional[dict] = None) -> dict:
+        """D-02: one row by hand {date, time?, minutes?, text, kind?}; status starts "planned"."""
+        if not isinstance(body, dict):
+            raise ValueError("a row is an object")
+        row = _plan_row({"date": body.get("date"), "time": body.get("time"), "minutes": body.get("minutes"),
+                         "text": body.get("text"), "kind": body.get("kind", "study"), "status": "planned"})
+        with self._lock:
+            v = self._day_rows()
+            v["seq"] += 1
+            row = {"id": f"d{v['seq']}", **row, "source": source, "ref": ref, "made": time.time()}
+            v["rows"].append(row)
+            self._day_save(v)
+        return {"ok": True, "row": row}
+
+    def day_plan_patch(self, rid: str, body: dict) -> dict:
+        """D-03: change date, time, minutes, text or status of one row (hand or plan)."""
+        if not isinstance(body, dict) or not body:
+            raise ValueError("send at least one of date, time, minutes, text, status")
+        extra = set(body) - {"date", "time", "minutes", "text", "status"}
+        if extra:
+            raise ValueError(f"cannot change {', '.join(sorted(extra))}: only date, time, minutes, text, status")
+        with self._lock:
+            v = self._day_rows()
+            i = next((k for k, r in enumerate(v["rows"]) if r["id"] == rid), None)
+            if i is None:
+                raise KeyError(f"no row {rid}")
+            cur = v["rows"][i]
+            clean = _plan_row({**{k: cur.get(k) for k in ("date", "time", "minutes", "text", "kind", "status")}, **body})
+            v["rows"][i] = {**cur, **clean, "updated": time.time()}
+            self._day_save(v)
+            return {"ok": True, "row": v["rows"][i]}
+
+    def day_plan_delete(self, rid: str) -> dict:
+        """D-04: remove one row."""
+        with self._lock:
+            v = self._day_rows()
+            row = next((r for r in v["rows"] if r["id"] == rid), None)
+            if row is None:
+                raise KeyError(f"no row {rid}")
+            v["rows"] = [r for r in v["rows"] if r["id"] != rid]
+            self._day_save(v)
+        return {"ok": True, "removed": row}
+
+    def exam_plan_start(self, days: Any = None, today: Optional[str] = None) -> dict:
+        """E-03: the exam plan's blocks for the next `days` days (7 when absent, 1 to 31) written as
+        day-plan rows, source "plan", kind "study", each with ref {subject, unit}. Plan rows from today
+        on that are not done are replaced; past rows, done rows and hand rows are never touched."""
+        today = today or date.today().isoformat()
+        if days is None:
+            days = 7
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 31:
+            raise ValueError("days is a whole number from 1 to 31")
+        last = (_day(today) + timedelta(days=days - 1)).isoformat()
+        ex = self.engine("exams", today)
+        new = []
+        for d in ex.get("days") or []:
+            if not today <= d["date"] <= last:
+                continue
+            for s in d["slots"]:
+                for b in s["blocks"]:
+                    # a block after midnight is on the next calendar day, at its clock time
+                    when = (_day(d["date"]) + timedelta(days=1)).isoformat() if b.get("after_midnight") else d["date"]
+                    new.append(({"date": when, "time": b["start"], "minutes": b["minutes"], "text": b["text"],
+                                 "kind": "study", "status": "planned"}, dict(b["ref"])))
+        with self._lock:
+            v = self._day_rows()
+            keep = [r for r in v["rows"] if not (r.get("source") == "plan" and r.get("status") != "done" and r["date"] >= today)]
+            removed = len(v["rows"]) - len(keep)
+            written = []
+            for row, ref in new:
+                v["seq"] += 1
+                written.append({"id": f"d{v['seq']}", **_plan_row(row), "source": "plan", "ref": ref, "made": time.time()})
+            v["rows"] = keep + written
+            self._day_save(v)
+        return {"ok": True, "from": today, "to": last, "written": len(written), "removed": removed,
+                "rows": sorted(written, key=_row_order), "reason": ex.get("reason") or "",
+                "say": f"{len(written)} study blocks written for {days} days by the exam plan's rule."}
+
+    def _study_from_plan(self, today: str) -> Optional[dict]:
+        """While a paper lies ahead, today's study blocks come from the exam plan: the rows written by
+        E-03 when there are any for today, else the plan's own blocks for today. None when no paper is ahead."""
+        inputs = ww_engines.load_inputs()
+        if not any(p.get("date", "") >= today for p in inputs.get("exams") or []):
+            return None
+        rows = [r for r in self._day_rows()["rows"] if r["date"] == today and r.get("kind") == "study"
+                and r.get("source") == "plan"]
+        if rows:
+            blocks = [{"id": f"plan-{r['id']}", "kind": "study", "label": r["text"], "start": r.get("time") or "",
+                       "minutes": r.get("minutes") or 0, "ref": r.get("ref"), "status": r.get("status"), "row": r["id"]}
+                      for r in sorted(rows, key=_row_order)]
+            src = "the day plan's rows the exam plan wrote"
+        else:
+            ex = self.engine("exams", today, inputs)
+            day = next((d for d in ex.get("days") or [] if d["date"] == today), None)
+            blocks = [{"id": f"plan-{today}-{i}", "kind": "study", "label": b["text"], "start": b["start"],
+                       "minutes": b["minutes"], "ref": b["ref"], "status": "planned", "row": None}
+                      for i, b in enumerate(b for s in (day or {}).get("slots") or [] for b in s["blocks"])]
+            src = "the exam plan, not yet written to the day plan"
+        return {"source": "exam_plan", "blocks": blocks,
+                "say": f"A paper lies ahead, so today's study blocks come from {src}; the weekday rotation is kept and not used."}
 
     def set_career(self, career: Optional[str]) -> dict:
         with self._lock:
@@ -3276,7 +3464,9 @@ class Plan:
 
     def exam_prep(self, op: str, subject: str, payload: dict, today: Optional[str] = None) -> dict:
         """Exam preparation, one tap at a time (the exams engine reads it):
-          op "topic": {key, state} marks a topic none / learned / solid (key "<unit>|<topic>");
+          op "topic": {key, state} marks a topic none / started / practised / completed / mastered
+                      (key "<unit>|<topic>"; the old words learned and solid are taken as completed and
+                      mastered), one "topic" event a write;
           op "minutes": {minutes} logs study time for the subject (it is also a normal log,
                         so Focus and Consistency move);
           op "paper": {score, max} records a timed practice paper, the one measured number.
@@ -3290,17 +3480,21 @@ class Plan:
             st = self.load(today)
             rec = st.setdefault("exam_prep", {}).setdefault(subject, {})
             if op == "topic":
-                key, state = str(payload.get("key") or ""), str(payload.get("state") or "")
+                key, word = str(payload.get("key") or ""), str(payload.get("state") or "")
                 keys = {ww_exams.topic_key(int(u["n"]), str(t)) for u in sub.get("units") or [] for t in u.get("topics") or []}
                 if key not in keys:
                     raise ValueError("no such topic in this subject")
-                if state not in ww_exams.STATES:
-                    raise ValueError("state is none, learned or solid")
+                state = ww_exams.canon_state(word)      # E-01: "learned" is kept as "completed", "solid" as "mastered"
+                if state is None:
+                    raise ValueError("state is none, started, practised, completed or mastered")
                 topics = rec.setdefault("topics", {})
+                was = ww_exams.canon_state((topics.get(key) or {}).get("state")) or "none"
                 if state == "none":
                     topics.pop(key, None)
                 else:
                     topics[key] = {"state": state, "date": today}
+                # one event per write, so the log says when a topic moved and from what
+                self._event(st, today, "topic", subject=subject, key=key, state=state, was=was, xp=0)
             elif op == "minutes":
                 m = _num(payload.get("minutes"))
                 if m is None or not 1 <= m <= 600:

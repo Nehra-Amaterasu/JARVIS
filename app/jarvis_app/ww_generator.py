@@ -28,7 +28,11 @@ from typing import Optional
 
 from . import ww_bank_store, ww_numericals
 
-SEED_P = {"none": 0.1, "learned": 0.5, "solid": 0.8}
+# Wave EW16 (E-01) renamed the taps: completed is what "learned" was and mastered what "solid" was, so
+# they keep 0.5 and 0.8; started and practised sit between none and completed. The old words stay,
+# since the plan store still holds taps made before 30 Nov 2026.
+SEED_P = {"none": 0.1, "started": 0.2, "practised": 0.35, "completed": 0.5, "mastered": 0.8,
+          "learned": 0.5, "solid": 0.8}
 ALPHA = 0.5
 WEIGHT = {"high": 3, "med": 2, "low": 1}
 TIERS = ("exam", "gate")

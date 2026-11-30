@@ -1,6 +1,7 @@
 """/api/mission: Mission Germoney v2, the plan engine (rules in germoney.py, "the plan engine").
 
-    GET    /api/mission/today              today's blocks + contracts (frozen per day), wins, exam mode
+    GET    /api/mission/today              today's blocks + contracts (frozen per day), wins, exam mode; while a paper
+                                           lies ahead the study blocks are the exam plan's (`study`, `rotation_used` false)
     POST   /api/mission/today/reroll       rebuild today's plan (after a bank update, say)
     GET    /api/mission/state              progress: node statuses, contracts done, events, rotation, parking
     GET    /api/mission/bank               the merged bank as the server sees it, with its warnings/errors
@@ -9,6 +10,8 @@
     POST   /api/mission/node/{id}/attribute {kind: cert|project|achievement, text, url?, cert?}
     POST   /api/mission/log                {minutes, track, note?, proof?, node?}   the one log
     POST   /api/mission/xp                 {amount, reason}         XP earned in the window (one total)
+    POST   /api/mission/xp/reset           X-01 {confirm: "reset"} -> {xp: 0, was, level}; one "xp_reset" event keeps the
+                                           old value; logs, counters, nodes, evidence stay; any other confirm is 400
     PUT    /api/mission/career             {career}
     PUT    /api/mission/settings           {rotation?, schedule?, window_days?, budget?}
     GET    /api/mission/campaigns          campaigns (suggested, active, shipped) with finish lines
@@ -44,8 +47,22 @@
     GET    /api/mission/engines            the Well Wisher engines (ww_engines.py): goal ladder, evidence
                                            audit, career, money, personality, insight, today's 3, the registry
     GET    /api/mission/engine/{name}      one engine over his data (schema checked; invalid_input if not)
-    GET    /api/mission/exams              papers ahead: coverage, the block plan to the last paper, a forecast (ww_exams.py)
-    POST   /api/mission/exams/{subject}/{op}  op topic {key, state} | minutes {minutes} | paper {score, max}
+    GET    /api/mission/exams              papers ahead: coverage, the block plan to the last paper by the printed rule
+                                           (`reason`, a `why` a day; each block has start, end, sprints, ref {subject, unit}),
+                                           each paper's `due` and `open_marks` (ww_exams.py)
+    POST   /api/mission/exams/plan/start   E-03 {days?: 1..31, 7 when absent} -> {ok, from, to, written, removed, rows, reason,
+                                           say}: the plan's blocks as day-plan rows (source "plan", kind "study"); plan rows
+                                           from today on that are not done are replaced, hand rows never touched
+    POST   /api/mission/exams/{subject}/{op}  op topic {key, state} (E-01: none | started | practised | completed | mastered;
+                                           learned and solid are still taken as completed and mastered; one event a write)
+                                           | minutes {minutes} | paper {score, max}
+    GET    /api/mission/day/plan           D-01 ?from=&to= (from: today when absent; to: every later row) -> {from, to,
+                                           rows: [{id, date, time, minutes, text, kind, status, source, ref}]}
+    POST   /api/mission/day/plan           D-02 {date, time?, minutes?, text, kind?} -> {ok, row}; kind study (default) |
+                                           class | practical | exam | other; status starts planned; source "hand"
+    PATCH  /api/mission/day/plan/{id}      D-03 {date?, time?, minutes?, text?, status?} -> {ok, row}; status planned | done |
+                                           skipped; an unknown id is 404, a bad value 400
+    DELETE /api/mission/day/plan/{id}      D-04 -> {ok, removed}; kept under its own store key (@ww_day_plan), under the plan's lock
     GET    /api/mission/attendance         today's classes to tap + classes of margin per subject (ww_attendance.py)
     POST   /api/mission/attendance/{slot}/{status}  present | absent | cancelled | clear, for today
     GET    /api/mission/paper/{exam}?seed=&tier=  a generated practice paper that fits the exam's pattern (ww_generator.py)
@@ -64,7 +81,9 @@
     POST   /api/mission/trees/{tree}/{node}/proof  {url?, note?}  file a link for a "link" node
     POST   /api/mission/counsel/{task}     grade_explain | quiz_from_text | parse_day | summarise, via Ollama or an API (ww_counsel.py)
     GET    /api/mission/inputs             the engine inputs: as written, normalized, and the editable sections
-    PUT    /api/mission/inputs/{section}   {value}  replace one section of engine-inputs.json (Settings)
+    PUT    /api/mission/inputs/{section}   {value}  replace one section of engine-inputs.json (Settings); E-02: section
+                                           `day` {wake "HH:MM", sleep "HH:MM", sprint_minutes, fixed: [{date, start, end, text, kind}]}
+                                           (defaults 10:00, 01:00, 25); exams rows may carry floor_minutes
     GET    /api/mission/body               body & life: habits this week + this week's upgrade focus (ww_body.py)
     POST   /api/mission/habit/{id}         {done?: false to undo}  tap a habit done for today
     GET    /api/mission/learn              daily knowledge program: today's concept + recalls due (ww_learning.py)
@@ -91,7 +110,7 @@ import json
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from . import germoney, ww_counsel, ww_engines, ww_generator, ww_season
@@ -248,6 +267,30 @@ def register(app: FastAPI, svc, bus) -> None:
     @app.get("/api/mission/exams")
     async def exams():
         return await run_in_threadpool(guard, plan.engine, "exams")
+
+    # E-03, before the route below: "plan" would otherwise be read as a subject and "start" as its op.
+    @app.post("/api/mission/exams/plan/start")
+    async def exam_plan_start(payload: Optional[dict] = Body(None)):
+        r = await run_in_threadpool(guard, plan.exam_plan_start, (payload or {}).get("days"))
+        publish(r["say"])
+        return r
+
+    @app.get("/api/mission/day/plan")
+    async def day_plan(request: Request):
+        q = request.query_params
+        return await run_in_threadpool(guard, plan.day_plan, q.get("from") or None, q.get("to") or None)
+
+    @app.post("/api/mission/day/plan")
+    async def day_plan_add(payload: dict = Body(...)):
+        return await run_in_threadpool(guard, plan.day_plan_add, payload)
+
+    @app.patch("/api/mission/day/plan/{rid}")
+    async def day_plan_patch(rid: str, payload: dict = Body(...)):
+        return await run_in_threadpool(guard, plan.day_plan_patch, rid, payload)
+
+    @app.delete("/api/mission/day/plan/{rid}")
+    async def day_plan_delete(rid: str):
+        return await run_in_threadpool(guard, plan.day_plan_delete, rid)
 
     @app.post("/api/mission/exams/{subject}/{op}")
     async def exam_prep(subject: str, op: str, payload: Optional[dict] = Body(None)):
@@ -416,6 +459,10 @@ def register(app: FastAPI, svc, bus) -> None:
         except (TypeError, ValueError):
             raise HTTPException(400, "amount must be a number")
         return await run_in_threadpool(plan.add_xp, amount, str(payload.get("reason") or ""))
+
+    @app.post("/api/mission/xp/reset")
+    async def xp_reset(payload: Optional[dict] = Body(None)):
+        return await run_in_threadpool(guard, plan.xp_reset, (payload or {}).get("confirm"))
 
     @app.put("/api/mission/career")
     async def career(payload: dict = Body(...)):

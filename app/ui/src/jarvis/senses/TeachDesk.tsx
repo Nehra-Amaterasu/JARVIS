@@ -83,14 +83,15 @@ function MiniDrill({ state, toast }: { state: SensesState; toast?: Toast }) {
 }
 
 /* ------------------------------------------------------------------ phone recording */
-function PhoneRecording({ toast }: { toast?: Toast }) {
+export function PhoneRecording({ toast, onSessions, primary = true }: { toast?: Toast; onSessions?: (s: NarrateSession[] | null) => void; primary?: boolean }) {
   const [sessions, setSessions] = useState<NarrateSession[]>([])
   const [audio, setAudio] = useState<AudioFile[]>([])
   const [path, setPath] = useState('')
   const [session, setSession] = useState('latest')
   const [job, setJob] = useState<JobView | null>(null)
   const [summary, setSummary] = useState<NarrateSummary | null>(null)
-  useEffect(() => { getNarrate().then((r) => { setSessions(r.sessions); setAudio(r.audio); setJob(r.job) }).catch(() => { /* none yet */ }) }, [])
+  // onSessions hands the one list this tab already reads to the v3 Teach's "what is kept" step, so it is not asked for twice
+  useEffect(() => { getNarrate().then((r) => { setSessions(r.sessions); setAudio(r.audio); setJob(r.job); onSessions?.(r.sessions) }).catch(() => { onSessions?.(null) }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const running = job?.state === 'running'
   useEffect(() => {
     if (!running) return
@@ -129,14 +130,14 @@ function PhoneRecording({ toast }: { toast?: Toast }) {
       )}
       <div className="js-action-row">
         <span className="js-note">Transcribing an hour takes a few minutes; the page can stay open or not.</span>
-        <KeyBtn primary disabledReason={running ? 'Labelling is running' : !path.trim() ? 'Pick or type an audio file' : undefined} onClick={() => void go()}>{running ? 'Labelling...' : 'Label it'}</KeyBtn>
+        <KeyBtn primary={primary} disabledReason={running ? 'Labelling is running' : !path.trim() ? 'Pick or type an audio file' : undefined} onClick={() => void go()}>{running ? 'Labelling...' : 'Label it'}</KeyBtn>
       </div>
     </div>
   )
 }
 
 /* ------------------------------------------------------------------ train */
-function TrainTab({ state, store, toast }: { state: SensesState; store: SensesStore; toast?: Toast }) {
+export function TrainTab({ state, store, toast, primary = true }: { state: SensesState; store: SensesStore; toast?: Toast; primary?: boolean }) {
   const v = state.train
   const job = v?.job
   const rep = v?.report
@@ -172,7 +173,7 @@ function TrainTab({ state, store, toast }: { state: SensesState; store: SensesSt
       )}
       <div className="js-action-row">
         <span className="js-note">{rep ? '' : 'Trains on every labelled stretch: mini drills, phone recordings, rights and corrections.'}</span>
-        <KeyBtn primary disabledReason={running ? 'Training is running' : !v?.available?.train_job ? 'The training job is not in this build' : undefined} onClick={() => void go()}>{running ? 'Training...' : 'Train'}</KeyBtn>
+        <KeyBtn primary={primary} disabledReason={running ? 'Training is running' : !v?.available?.train_job ? 'The training job is not in this build' : undefined} onClick={() => void go()}>{running ? 'Training...' : 'Train'}</KeyBtn>
       </div>
     </div>
   )

@@ -66,6 +66,8 @@ export interface ReviewDeskProps {
   modelBusy?: boolean
   /** Told of every decision after the desk has applied it. A promise is the write: the held totals are read again once it settles. */
   onDecide?: (d: Decision) => void | Promise<unknown>
+  /** Told once each write has been answered, taken or refused: the owner of the counts reads the engine again. */
+  onWritten?: () => void
   /** The engine's totals of what the rule holds back on this desk's paper (V13). Absent: the desk never speaks of it. */
   heldTotals?: (signal?: AbortSignal) => Promise<ClientReply<HeldTotals>>
   /** Told when a crop box was released after a move. */
@@ -82,6 +84,14 @@ export interface ReviewDeskProps {
   defaultEditing?: boolean
   /** Open at this question (a Strata cell opens its question here). */
   startId?: string
+}
+
+/** What a write's answer says when it was not taken: the engine's own sentence, or null when it was taken (or the caller answers nothing). */
+export function notSaved(r: unknown): string | null {
+  if (!r || typeof r !== 'object' || !('state' in r)) return null
+  const { state, reason } = r as { state?: unknown; reason?: unknown }
+  if (state === 'live' || state === 'simulated') return null
+  return typeof reason === 'string' && reason ? reason : 'the engine gave no reason'
 }
 
 /** The page in page units. Boxes are kept in these and drawn in percent, so the page can be any width (460 px at full size). */
@@ -129,7 +139,7 @@ function Field({ name, chip, children }: { name: string; chip: TagSource; childr
 }
 
 export function ReviewDesk({
-  questions, topics, events, state = 'live', reason, paperLabel, pageImg, ocrMissing, modelBusy, onDecide, heldTotals, onCrop, onDraftPoints, onClose,
+  questions, topics, events, state = 'live', reason, paperLabel, pageImg, ocrMissing, modelBusy, onDecide, onWritten, heldTotals, onCrop, onDraftPoints, onClose,
   modal, undoMs = UNDO_MS, now = Date.now, defaultSideBySide, defaultRubric, defaultEditing, startId,
 }: ReviewDeskProps) {
   // the engine sends `held` on its rows (wave EW14): the desk opens on what the rule held back. A desk opened at one question (a
@@ -170,6 +180,7 @@ export function ReviewDesk({
   const [draft, setDraft] = useState<{ stem: string; marks: string; topicId: string; type: QType } | null>(null)
   const [boxes, setBoxes] = useState<Record<string, Box>>({})
   const [say, setSay] = useState('')
+  const [refused, setRefused] = useState<string | null>(null)
   const [more, setMore] = useState(false)
   const moreId = useId()
   const root = useRef<HTMLDivElement>(null)
@@ -203,12 +214,29 @@ export function ReviewDesk({
 
   useEffect(() => { if (modal) root.current?.focus() }, [modal])
 
+  // 30 Nov: the engine answered 400 "Give its marks first." to an Accept and the desk went on showing the question accepted, because it
+  // never read the answer and its one message line is for screen readers. The desk still answers at once, but a write the engine did
+  // not take puts the question back as it was and prints the engine's words on the strip.
+  const settle = (asked: readonly ReviewItem[], answers: readonly (string | null)[]) => {
+    const bad = asked.filter((_, k) => answers[k] !== null)
+    bad.forEach((item) => dispatch({ type: 'restore', item }))
+    if (bad.length) {
+      const line = `${asked.length === 1 ? `${bad[0].number} was not saved` : `${bad.length} of ${asked.length} were not saved`}: ${answers.find((x) => x !== null)}`
+      setRefused(line)
+      setSay(line)
+    }
+    onWritten?.()
+    // a write changes what the rule holds back: the totals are read once more after it lands
+    if (heldOn) reread()
+  }
   const act = (a: ReviewAction, d?: Decision, spoken?: string) => {
+    const before = d ? rs.items.find((i) => i.id === d.qid) : undefined
     dispatch(a)
     if (d) {
+      setRefused(null)
       const w = onDecide?.(d)
-      // a write changes what the rule holds back: the totals are read once more after it lands (merge and split write nothing yet)
-      if (heldOn && d.kind !== 'merge' && d.kind !== 'split') void Promise.resolve(w).then(reread, reread)
+      // merge and split write nothing yet (the engine has no route), so there is no answer to wait for
+      if (d.kind !== 'merge' && d.kind !== 'split') void Promise.resolve(w).then(notSaved, () => 'the app did not answer').then((no) => settle(before ? [before] : [], [no]))
     }
     if (spoken) setSay(spoken)
   }
@@ -218,7 +246,7 @@ export function ReviewDesk({
   const merge = () => { if (cur) act({ type: 'merge' }, { kind: 'merge', qid: cur.id }, `Merged ${cur.number} with the question before it.`) }
   const split = () => { if (cur) act({ type: 'split' }, { kind: 'split', qid: cur.id, at: Math.floor(cur.stem.length / 2) }, `Split ${cur.number} in two. Set the marks of each part.`) }
   const next = () => dispatch({ type: 'nextUncertain' })
-  const acceptCertain = () => { if (sure.length) { sure.forEach((i) => onDecide?.({ kind: 'accept', qid: i.id })); setSay(`Accepted ${sure.length} certain. ${waiting.length - sure.length} left to review.`); dispatch({ type: 'acceptCertain' }) } }
+  const acceptCertain = () => { if (sure.length) { const took = sure; setRefused(null); void Promise.all(took.map((i) => Promise.resolve(onDecide?.({ kind: 'accept', qid: i.id })).then(notSaved, () => 'the app did not answer'))).then((no) => settle(took, no)); setSay(`Accepted ${sure.length} certain. ${waiting.length - sure.length} left to review.`); dispatch({ type: 'acceptCertain' }) } }
   const save = () => {
     if (!cur || !draft) return
     const marks = draft.marks.trim() === '' ? null : Number(draft.marks)
@@ -384,11 +412,12 @@ export function ReviewDesk({
         {modal && <button type="button" className="rv-close" aria-label="Close the review desk" onClick={onClose}>×</button>}
       </header>
 
-      {(heldBar || ocrMissing || modelBusy || rs.undo || engineTooOld) && (
+      {(heldBar || ocrMissing || modelBusy || rs.undo || engineTooOld || refused) && (
         <div className="rv-row2">
           {heldBar}
-          {(ocrMissing || modelBusy || rs.undo || engineTooOld) && (
+          {(ocrMissing || modelBusy || rs.undo || engineTooOld || refused) && (
             <div className="rv-strip" role="status">
+              {refused && <span className="rv-note" data-state="fault" data-refused=""><Lamp reading={readingOf({ state: 'fault', reason: refused })} /><span>{refused}</span></span>}
               {engineTooOld && <span className="rv-note" data-too-old=""><span>{TOO_OLD}</span></span>}
               {ocrMissing && <span className="rv-note" data-state="fault"><Lamp reading={readingOf({ state: 'fault', reason: COPY.ocrMissing })} /><span>{COPY.ocrMissing}</span></span>}
               {modelBusy && <span className="rv-note" data-state="waiting"><Lamp reading={readingOf({ state: 'waiting', reason: COPY.rulesOnly })} /><span>{COPY.rulesOnly}</span></span>}

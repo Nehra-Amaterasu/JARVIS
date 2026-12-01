@@ -182,8 +182,8 @@ export function PaperStrata({
             label="An empty grid: topics down, years across, nothing on file"
             text={['year  .  .  .  .  .  .', '----+--+--+--+--+--+--', 'row   .  .  .  .  .  .', 'row   .  .  .  .  .  .', 'row   .  .  .  .  .  .'].join('\n')}
           />
-          <p className="pp-empty-line">{live ? COPY.empty : COPY.waitingPrefix + (reason ? `: ${reason}` : '')}</p>
-          <p className="pp-empty-note">{live ? COPY.emptyNote : 'No dot is drawn until a source has reported.'}</p>
+          <p className="pp-empty-line" data-on-file={live && coverage.papers > 0 ? coverage.papers : undefined}>{!live ? COPY.waitingPrefix + (reason ? `: ${reason}` : '') : coverage.papers > 0 ? COPY.noDots(coverage.papers) : COPY.empty}</p>
+          <p className="pp-empty-note">{!live ? 'No dot is drawn until a source has reported.' : coverage.papers > 0 ? COPY.noDotsNote : COPY.emptyNote}</p>
         </div>
       ) : twin ? (
         <div className="pp-twin">

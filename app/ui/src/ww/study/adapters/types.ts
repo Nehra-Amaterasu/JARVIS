@@ -79,6 +79,8 @@ export interface DraftRow {
   /** Set once the draft became a question of the bank. */
   questionId: string | null
   edited: boolean
+  /** Who accepted it, in the engine's word: "policy" when his switch let the model's drafts stand (R-91), absent when he pressed Accept. */
+  acceptedBy?: string
 }
 export interface DraftRequest { subject: string; topic: string; unit?: number; count?: number; marks?: number }
 export interface DraftPatch { status: 'accepted' | 'rejected'; text?: string; marks?: number; unit?: number; topic?: string }

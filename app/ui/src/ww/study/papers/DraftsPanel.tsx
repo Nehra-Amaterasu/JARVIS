@@ -15,6 +15,7 @@ import { TagChip } from '../review/TagChip'
 
 const SHOWN = 8
 export const DRAFT_TAG = 'written by the local model, not checked'
+export const POLICY_STANDS = 'Stands by your switch, not checked: nobody read it. It is a question of your bank, and it still says the local model wrote it.'
 
 type Say = { state: ClientReply<unknown>['state']; text: string }
 
@@ -92,6 +93,9 @@ function DraftCard({ d, client, onDecided, listId }: { d: DraftRow; client: PyqC
             <Button size="md" grouped loading={busy} onClick={() => void decide('rejected')}>Reject</Button>
           </div>
         </>
+      ) : d.status === 'accepted' && d.acceptedBy === 'policy' ? (
+        // 30 Nov: 19 drafts his switch let stand each read "Accepted by you". He pressed nothing on them, so the line says who did.
+        <p className="pp-draft-done" data-accepted-by="policy">{POLICY_STANDS}</p>
       ) : d.status === 'accepted' ? (
         <p className="pp-draft-done">Accepted by you{d.edited ? ' after an edit' : ''}: it is a question of your bank now, and it still says the local model wrote it.</p>
       ) : (

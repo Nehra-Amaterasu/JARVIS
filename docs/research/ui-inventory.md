@@ -1,5 +1,34 @@
 # UI inventory: what is unbuilt, placeholder, gimmick or working
 
+## 2026-12-01: three Study sentences that said something untrue
+
+**Question.** The engine lane's check of the real store on 30 Nov (board request 34) named three places where a Study screen said
+something the engine had not said. Why did each happen, and what is the smallest change that makes the screen say what is true?
+
+**Findings.**
+
+- **The review desk kept a refused question as accepted.** `ww/study/review/ReviewDesk.tsx` applied a decision on screen first and
+  never read the engine's answer; its one message line is for screen readers only. The engine answers 400 "Give its marks first." to
+  an Accept on a question without marks, so the desk showed "accepted" while the bank had nothing. The desk still answers at once, but
+  a write the engine does not take now puts the question back as it was (a `restore` action in `reviewModel.ts`) and prints the
+  engine's sentence on the strip under the header. The same check covers "Accept all certain".
+- **The Coverage grid asked for a first paper beside "49 papers on file".** `PaperStrata.tsx` has one empty state for two cases: no
+  paper at all, and papers that give no dot (a dot needs a question read from a paper that carries a year). With papers on file it now
+  prints their count and what a dot needs.
+- **A draft the owner's switch let stand said "Accepted by you".** The engine writes `accepted_by: "policy"` on such a draft; the
+  mapper in `adapters/pyqExtras.ts` dropped the field. It is kept now, and the card says "Stands by your switch, not checked".
+
+**Numbers.** Unit tests: 4,528 passed, 3 skipped, 1 failed (9 new tests in 2 files). The one failure is
+`ww/focus/__tests__/views.test.tsx`, a test whose first track depends on the date; it fails the same way on the commit before this
+change. `tsc -b` clean. No browser run: the three changes are covered by unit tests and the whole browser suite takes 28 minutes.
+
+**Not done, and why.** The desk under the review is read again once, when a review that wrote something closes, not after every
+write: the counts are covered while the review is open, and one read is up to 3,000 questions. The settle rule's sentence and its one
+Undo key (routes R-92, R-93) are not on a screen yet. Not checked on the owner's real store: the served UI is rebuilt only when the
+app is closed.
+
+**What it changed.** Plan 08 row V25.
+
 ## 2026-11-30: inventory of unbuilt, placeholder and gimmick surfaces
 
 **Question.** After the owner's 30 Nov direction (finish, do not rebuild; colour work stopped; slimmer keys that keep the raise;

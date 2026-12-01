@@ -8,6 +8,9 @@ export const COPY = {
   strataNote: 'A dot is a topic in a year: its size is the topic’s share of that paper’s marks; its shape is the question type.',
   empty: 'Drop the first paper here',
   emptyNote: 'Nothing on file yet. A PDF, a Word file or photos of a paper go in; questions come out for you to review. Nothing enters the bank until you accept it.',
+  // papers are on file but the grid has no dot: it said "Drop the first paper here. Nothing on file yet" beside "49 papers on file"
+  noDots: (n: number) => `${n} ${n === 1 ? 'paper is' : 'papers are'} on file, and no dot is drawn yet`,
+  noDotsNote: 'A dot is a question read from a paper that carries a year. No paper on file has both a year and a question yet.',
   one: '1 paper: counts only, no pattern yet',
   tooFew: 'too few papers to show a pattern',
   waitingPrefix: 'Waiting',

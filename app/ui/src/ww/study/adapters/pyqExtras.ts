@@ -33,7 +33,7 @@ interface EOcr extends EnvelopeIn { engine?: { name?: unknown; version?: unknown
 interface EDraft {
   id?: unknown; subject?: unknown; unit?: unknown; topic?: unknown; text?: unknown; marks?: unknown; status?: unknown; origin?: unknown
   sources?: { file_id?: unknown; title?: unknown }[]; checks?: { copied?: unknown; similarity?: unknown } | null; made?: unknown; reason?: unknown
-  question_id?: unknown; edited?: unknown
+  question_id?: unknown; edited?: unknown; accepted_by?: unknown
 }
 
 export function ocrJob(j: EJob | null | undefined): OcrJob | null {
@@ -69,6 +69,7 @@ export function draftRow(d: EDraft): DraftRow | null {
     copied: typeof checks?.copied === 'boolean' ? checks.copied : null,
     similarity: num(checks?.similarity),
     made: str(d.made), reason: str(d.reason), questionId: str(d.question_id) || null, edited: d.edited === true,
+    ...(str(d.accepted_by) ? { acceptedBy: str(d.accepted_by) } : {}),
   }
 }
 

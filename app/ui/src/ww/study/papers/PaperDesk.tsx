@@ -200,7 +200,10 @@ export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, cl
   }
 
   const openReview = (startId?: string) => { lastFocus.current = document.activeElement as HTMLElement | null; setReviewing({ startId }) }
-  const closeReview = () => { setReviewing(null); requestAnimationFrame(() => lastFocus.current?.focus?.()) }
+  // the desk under the review (papers, questions, the counts) is read again once, when a review that wrote something closes: while it
+  // is open the scrim covers those counts, and one read of up to 3,000 questions per press would be the slowest thing on the desk
+  const wrote = useRef(false)
+  const closeReview = () => { setReviewing(null); if (wrote.current) { wrote.current = false; reload() } requestAnimationFrame(() => lastFocus.current?.focus?.()) }
 
   const reviewPaper = (chosen && !held(chosen) ? chosen : null) ?? sorted.find((p) => waitingOf(p) > 0) ?? null
   const reviewQs = reviewPaper ? d.questions.filter((q) => q.paperId === reviewPaper.id) : []
@@ -232,6 +235,7 @@ export function PaperDesk({ port = STUDY_PORT, client = pyqClient, data, now, cl
             paperLabel={reviewPaper?.label}
             startId={reviewing.startId}
             onDecide={(dec) => port.decide(dec)}
+            onWritten={() => { wrote.current = true }}
             heldTotals={heldSource ? (signal) => heldSource.totals(reviewQs.length ? reviewPaper?.id : undefined, signal) : undefined}
             onClose={closeReview}
           />

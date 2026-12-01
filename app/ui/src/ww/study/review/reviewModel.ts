@@ -114,6 +114,8 @@ export type ReviewAction =
   | { type: 'nextUncertain' }
   | { type: 'addPoint'; id?: string; text: string; marks: number }
   | { type: 'scope'; ids: readonly string[] | null }
+  /** The engine refused a write: the question goes back to what it was before the press, with the cursor on it. */
+  | { type: 'restore'; item: ReviewItem }
 
 const patchItem = (items: ReviewItem[], id: string, f: (i: ReviewItem) => ReviewItem) => items.map((i) => (i.id === id ? f(i) : i))
 
@@ -137,6 +139,11 @@ export function reduceReview(s: ReviewState, a: ReviewAction): ReviewState {
       // the cursor stays when it is still shown, else it goes to the first pending question shown, else the first shown, else none
       const keep = list.some((i) => i.id === s.cursorId)
       return { ...next, cursorId: keep ? s.cursorId : (list.find((i) => i.status === 'pending') ?? list[0])?.id ?? null }
+    }
+    case 'restore': {
+      if (!s.items.some((i) => i.id === a.item.id)) return s
+      // a refused reject has nothing left to undo
+      return { ...s, items: patchItem(s.items, a.item.id, () => a.item), cursorId: a.item.id, undo: s.undo?.id === a.item.id ? null : s.undo }
     }
     case 'accept': {
       const id = target(a.id)
